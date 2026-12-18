@@ -77,7 +77,7 @@ W VR działa tylko śledzenie głowy (bez sztucznego ruchu kamery). Doświadczen
   - Obraz: `EXPOSURE`, `SHADOWS` (2/1/0; zmniejsz na słabszej karcie), `DUST`, `MOON_DIR`, `OUTSIDE_GAIN`.
   - Synchronizacja: `SYNC_SHIFT` (ok. `-0.15` dla słuchawek Bluetooth), `GLIDE`, `AUDIO_CLOCK`.
   - `TIME_SCALE`: przyspiesza przebieg do testów; **przed oddaniem przywróć `1.0`**.
-- **Podmiana dźwięku kotwicy:** zastąp `sounds/pedzel|olowek|woda|paleta.wav` dowolnym plikiem WAV PCM mono i wpisz go do [LICENCJE_ZASOBOW.md](LICENCJE_ZASOBOW.md). `tools/prepare_recordings.py` przygotowuje do tego surowe nagrania, a `tools/generate_sounds.py` odtwarza syntetyczną ciszę pracowni i misę. Żadne nie jest potrzebne do uruchomienia.
+- **Podmiana dźwięku kotwicy:** zastąp `sounds/pedzel|olowek|woda|paleta.wav` dowolnym plikiem WAV PCM mono i wpisz go do [LICENCJE_ZASOBOW.md](LICENCJE_ZASOBOW.md). `tools/prepare_recordings.py` przygotowuje do tego surowe nagrania, a `tools/generate_sounds.py` odtwarza syntetyczną misę. Żadne nie jest potrzebne do uruchomienia.
 
 ## Markery BIOPAC
 Tryb w `MARKER_MODE`: `OFF` / `TTL` / `NDT`, jak w szablonie kursu.

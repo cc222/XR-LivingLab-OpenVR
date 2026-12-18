@@ -77,7 +77,7 @@ VR uses head tracking only (no artificial camera movement) and is meant to be us
   - Image: `EXPOSURE`, `SHADOWS` (2/1/0; lower it on weak GPUs), `DUST`, `MOON_DIR`, `OUTSIDE_GAIN`.
   - Sync: `SYNC_SHIFT` (about `-0.15` for Bluetooth headphones), `GLIDE`, `AUDIO_CLOCK`.
   - `TIME_SCALE`: speeds up runs for testing; **set it back to `1.0` before submitting**.
-- **Swapping an anchor sound:** replace `sounds/pedzel|olowek|woda|paleta.wav` with any mono PCM WAV and add it to [ASSETS_LICENSE.md](ASSETS_LICENSE.md). `tools/prepare_recordings.py` prepares raw recordings for this, and `tools/generate_sounds.py` rebuilds the synthetic room tone and singing bowl. Neither is needed to run the project.
+- **Swapping an anchor sound:** replace `sounds/pedzel|olowek|woda|paleta.wav` with any mono PCM WAV and add it to [ASSETS_LICENSE.md](ASSETS_LICENSE.md). `tools/prepare_recordings.py` prepares raw recordings for this, and `tools/generate_sounds.py` rebuilds the synthetic singing bowl. Neither is needed to run the project.
 
 ## BIOPAC markers
 Set `MARKER_MODE` to `OFF` / `TTL` / `NDT`, as in the course template.

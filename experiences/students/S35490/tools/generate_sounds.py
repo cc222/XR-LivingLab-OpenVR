@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 # SPDX-License-Identifier: GPL-3.0-only
 # Project: Cicha pracownia
-"""Generuje syntetyczne dźwięki doświadczenia (zamienniki nagrań i dźwięki tła).
+"""Generuje syntetyczne dźwięki doświadczenia (zamienniki nagrań i misę).
 
 Wystarcza biblioteka standardowa, więc działa także w Pythonie Vizarda:
     "C:\\Program Files\\WorldViz\\Vizard8\\bin\\python.exe" tools/generate_sounds.py
-    python3 tools/generate_sounds.py misa pokoj          # tylko wybrane pliki
+    python3 tools/generate_sounds.py misa                # tylko wybrane pliki
 Pliki trafiają do katalogu sounds/. Wynik jest powtarzalny (stały seed).
 
 Cztery kotwice dźwiękowe (mono, pętle zaczynające i kończące się ciszą):
@@ -18,8 +18,7 @@ przez tools/prepare_recordings.py. Skrypt nie nadpisuje ich bez wyraźnego
 życzenia – uruchomiony bez argumentów tworzy tylko brakujące pliki, a zamiennik
 powstaje dopiero po podaniu nazwy:  generate_sounds.py pedzel  (nadpisuje nagranie!).
 
-Tło i zdarzenia (zostają syntetyczne):
-    pokoj.wav    bardzo cicha "cisza pracowni" (pętla bez szwu)
+Zdarzenia (zostają syntetyczne):
     misa.wav     miękki ton misy: początek i koniec ćwiczenia
 """
 import array
@@ -64,16 +63,6 @@ def biquad(x, kind, freq, q=.707):
         x2, x1, y2, y1 = x1, v, y1, o
         y[i] = o
     return y
-
-
-def seamless(x, n):
-    """Pętla bez szwu: nadmiarowy koniec (len(x) - n próbek) wtapia się w początek."""
-    fade = len(x) - n
-    out = x[:n]
-    for i in range(fade):
-        a = .5 * math.pi * i / fade
-        out[i] = x[i] * math.sin(a) + x[n + i] * math.cos(a)
-    return out
 
 
 def to_peak(x, peak):
@@ -230,15 +219,8 @@ def paleta(rng):
 
 
 # ---------------------------------------------------------------------------
-# Tło i zdarzenia
+# Zdarzenia
 # ---------------------------------------------------------------------------
-def pokoj(rng):
-    n, extra = int(16.0 * RATE), int(2.0 * RATE)
-    low = biquad(white(n + extra, rng), 'lp', 170.0)
-    air = biquad(white(n + extra, rng), 'bp', 2100.0, q=.5)
-    return to_peak(seamless([low[i] + .04 * air[i] for i in range(n + extra)], n), .30)
-
-
 def misa(rng):
     n = int(5.5 * RATE)
     out = [0.0] * n
@@ -251,7 +233,7 @@ def misa(rng):
 
 
 ANCHORS = dict(pedzel=pedzel, olowek=olowek, woda=woda, paleta=paleta)
-OTHERS = dict(pokoj=pokoj, misa=misa)
+OTHERS = dict(misa=misa)
 
 
 def main(names):

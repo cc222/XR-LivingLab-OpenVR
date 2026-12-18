@@ -91,9 +91,8 @@ GAZE_ANGLE = 13.0        # stopnie od środka pola widzenia
 FADE_IN_S, FADE_OUT_S = 2.0, 1.5   # narastanie i wygaszanie dźwięku kotwicy
 
 # Dźwięk: głośność warstw (0..1). Kotwice brzmią z miejsca, w którym pracuje
-# narzędzie (dźwięk 3D, pliki mono); cisza pracowni otacza słuchacza.
-MIX = dict(room=.30,     # cisza pracowni (tło)
-           chime=.40,    # misa: początek i koniec
+# narzędzie (dźwięk 3D, pliki mono); poza nimi panuje cisza, bez dźwięku tła.
+MIX = dict(chime=.40,    # misa: początek i koniec
            pedzel=.85, olowek=.80, woda=.80, paleta=.80)
 SOUND_3D = True          # False: wszystko gra zwyczajnie, bez kierunku
 SOUND_RANGE = (2.2, 30.0)  # do tej odległości (m) dźwięk 3D ma pełną głośność; zasięg
@@ -3070,7 +3069,7 @@ class Studio(object):
         self._side_table()
         self._stool()
         self._lamp()
-        self._props(rng)
+        self._props()
         self._air(rng)
         look.compile()          # meble zgłosiły już bryły rzucające cień
 
@@ -3472,30 +3471,8 @@ class Studio(object):
                        tone, 4)
             look.cast_rect(frame.point(0, 0, 0), frame.r, frame.u, w * .5, h * .5)
 
-    def _props(self, rng):
+    def _props(self):
         look = self.look
-        X, Y, Z = (1.0, 0.0, 0.0), UP, (0.0, 0.0, 1.0)
-        # kubek z pędzlami na stoliku
-        j = self.jar
-        cx, cz, top = j.o[0] + .14, j.o[2] - .13, j.o[1] - .005
-        look.solid(Shape().tube((cx, top, cz), (cx, top + .11, cz), .040, .046, 18),
-                   (.30, .38, .46), gloss=.4)
-        look.cast_capsule((cx, top + .03, cz), (cx, top + .08, cz), .040)
-        look.occlude((cx, top + .04, cz), .045)
-        for k in range(4):
-            a = 1.7 * k
-            lean = (.035 * math.cos(a), .0, .035 * math.sin(a))
-            base = (cx + .010 * math.cos(a), top + .02, cz + .010 * math.sin(a))
-            tip = add(add(base, lean, 1.6), UP, .27 + .03 * k)
-            look.cast_capsule(base, tip, .005)
-            look.solid(Shape().tube(base, tip, .005, .0045, 6),
-                       ((.55, .16, .14), (.16, .25, .42), WOOD, (.20, .34, .26))[k])
-            look.solid(Shape().tube(tip, add(tip, norm(sub(tip, base)), .03), .006, .002, 6),
-                       (.82, .78, .66))
-        # złożona szmatka
-        look.solid(Shape().box((j.o[0] - .14, top + .012, j.o[2] + .10), norm((1, 0, .4)), Y,
-                               norm((-.4, 0, 1)), .14, .022, .10), (.78, .74, .66), 4)
-        look.cast_rect((j.o[0] - .14, top + .016, j.o[2] + .10), (1, 0, .4), (-.4, 0, 1), .07, .05)
         # czyste płótna oparte o prawą ścianę
         path = os.path.join(HERE, SPARE_CANVAS_MODEL) if SPARE_CANVAS_MODEL else None
         if path and vizfx is not None and os.path.exists(path):
@@ -3530,17 +3507,6 @@ class Studio(object):
             if path:
                 print('PŁÓTNA: brak vizfx albo pliku %s – płótna z kodu' % path)
             self._spare_canvases_code()
-        # półka z farbami na ścianie na wprost, po prawej
-        shelf = Shape().box((1.55, 1.52, ROOM_Z1 - .10), X, Y, Z, .90, .028, .20)
-        look.solid(shelf, WOOD_DARK, 3)
-        look.cast_rect((1.55, 1.52, ROOM_Z1 - .10), X, Z, .45, .10)
-        for k in range(7):
-            px = 1.17 + k * .125 + rng.uniform(-.015, .015)
-            hgt = rng.uniform(.09, .17)
-            look.solid(Shape().tube((px, 1.534, ROOM_Z1 - .10), (px, 1.534 + hgt, ROOM_Z1 - .10),
-                                    .034, .034, 14),
-                       ((.12, .20, .55), (.80, .58, .18), (.62, .12, .16), (.90, .88, .82),
-                        (.10, .40, .30), (.35, .22, .40), (.78, .40, .22))[k], gloss=.35)
 
     # -- klatka --------------------------------------------------------------
     def flash(self):
@@ -3637,9 +3603,7 @@ class Experience(object):
         self.studio = studio
         self.stations = studio.stations
         self.vr = vr_mode
-        self.room = Sound('pokoj.wav', True, MIX['room'])
         self.chime = Sound('misa.wav', False, MIX['chime'])
-        self.room.play()
         # celownik spojrzenia (tylko w etapie wyboru)
         dot_shape = Shape().disc((0, 0, 0), (1.0, 0.0, 0.0), UP, .5, .5, 16)
         self.reticle = dot_shape.node()
