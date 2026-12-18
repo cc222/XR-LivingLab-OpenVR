@@ -7,10 +7,10 @@
 # (examples/leaves_on_stream, XR Living Lab IP PAN, GPL-3.0).
 # Zmodyfikowano 2026-12-10: proceduralne obrazy, ćwiczenie „Powrót do kotwicy”.
 # Zmodyfikowano 2026-12-11: lot szybowcem sterowanym wzrokiem nad nieskończoną
-# krainą z szumu Perlina: biomy, miasta z wieżowcami, wsie, mosty, wyspy
-# w chmurach; teren w stylu low-poly i land art (wzory w zbożu, ryty naskalne,
-# piasek zen, wzory w śniegu, kamienne kręgi, labirynty, tulipany, figury kredowe,
-# wstęgi, lampiony) jako element artystyczny; szklany kokpit;
+# krainą z szumu Perlina: biomy, miasta z wieżowcami, wsie, mosty; teren
+# w stylu low-poly i land art (wzory w zbożu, ryty naskalne, piasek zen, wzory
+# w śniegu, kamienne kręgi, labirynty, tulipany) jako element artystyczny;
+# pory dnia, szum wiatru; szklany kokpit;
 # lot włączany i wyłączany SPACJĄ; ćwiczenie inspirowane „Blisko–daleko” (nr 3).
 """Lot uwagi — wersja robocza 0.3 / WorldViz Vizard 8 / Windows.
 
@@ -31,8 +31,12 @@ głową. Zalecana pozycja siedząca. Każde uruchomienie to inny świat
 Nie zapisuje danych użytkownika. Prototyp, nie zwalidowana interwencja.
 """
 import math
+import os
 import random
+import struct
+import tempfile
 import time
+import wave
 import viz
 import vizact
 import vizinput
@@ -137,7 +141,7 @@ ART_LEVELS = [
     'Wsie i mosty',
     'Land art: kamienie, ryty, wzory w zbożu',
     'Miasta z wieżowcami',
-    'Sztuka ludzka: labirynty, tulipany, figury',
+    'Ogrody: labirynty, pola tulipanów',
 ]
 DEFAULT_ART_LEVEL = 3
 SESSION_SECONDS = 300.0
@@ -156,10 +160,40 @@ EYE_HEIGHT = 1.2            # wysokość oczu w kokpicie (desktop)
 MOUSE_SENSITIVITY = 0.15
 VIGNETTE_MAX = 0.6          # maks. krycie winiety komfortu
 
-HORIZON = (.80, .86, .90)    # kolor nieba przy horyzoncie i mgły
-ZENITH = (.42, .62, .86)
-SUN = (-.42, .80, -.43)     # kierunek DO słońca (znormalizowany niżej)
-_l = math.sqrt(sum(c * c for c in SUN)); SUN = tuple(c / _l for c in SUN)
+WIND_VOLUME = 1.0           # głośność szumu wiatru (0 – bez dźwięku)
+
+# Pory dnia: słońce (kierunek DO słońca), niebo, barwa światła, mgła, woda, chmury.
+# Start (kurs 0°) patrzy na +z, więc niskie słońce stoi przed szybowcem.
+TIMES_OF_DAY = [
+    dict(name='Dzień', sun=(-.42, .80, -.43), horizon=(.80, .86, .90), zenith=(.42, .62, .86),
+         light=(1.0, 1.0, 1.0), ambient=.58, direct=.52, fog=(450, 1650), water=(.26, .50, .62),
+         cloud=((1, 1, 1), (.80, .84, .90)), sun_color=(1.0, .98, .90), glow=(.96, .94, .86), glow_k=.30),
+    dict(name='Złota godzina', sun=(-.45, .30, .84), horizon=(.97, .82, .62), zenith=(.46, .60, .83),
+         light=(1.10, .95, .78), ambient=.60, direct=.55, fog=(420, 1600), water=(.32, .48, .56),
+         cloud=((1, .93, .82), (.86, .76, .74)), sun_color=(1.0, .92, .66), glow=(1.0, .82, .56), glow_k=.60),
+    dict(name='Zachód słońca', sun=(-.30, .11, .95), horizon=(.98, .64, .46), zenith=(.34, .40, .66),
+         light=(1.14, .84, .70), ambient=.64, direct=.50, fog=(380, 1500), water=(.30, .36, .50),
+         cloud=((1, .80, .66), (.64, .52, .64)), sun_color=(1.0, .80, .50), glow=(1.0, .60, .40), glow_k=.75),
+    dict(name='Mglisty poranek', sun=(.62, .36, .70), horizon=(.87, .87, .88), zenith=(.66, .74, .83),
+         light=(.98, .98, 1.0), ambient=.68, direct=.42, fog=(170, 1000), water=(.42, .54, .60),
+         cloud=((1, 1, 1), (.88, .90, .93)), sun_color=(1.0, .97, .90), glow=(.97, .95, .90), glow_k=.40),
+]
+DEFAULT_TIME_OF_DAY = None  # None – losowa pora przy każdym uruchomieniu; albo numer 0–3
+
+
+def apply_time_of_day(index):
+    """Ustawia globalne barwy i słońce (używa ich wypalone oświetlenie)."""
+    global TOD, SUN, HORIZON, ZENITH, LIGHT, AMBIENT, DIRECT
+    TOD = TIMES_OF_DAY[index]
+    l = math.sqrt(sum(c * c for c in TOD['sun']))
+    SUN = tuple(c / l for c in TOD['sun'])
+    HORIZON, ZENITH = TOD['horizon'], TOD['zenith']
+    LIGHT, AMBIENT, DIRECT = TOD['light'], TOD['ambient'], TOD['direct']
+
+
+TOD_INDEX = (DEFAULT_TIME_OF_DAY if DEFAULT_TIME_OF_DAY is not None
+             else random.SystemRandom().randrange(len(TIMES_OF_DAY)))
+apply_time_of_day(TOD_INDEX)
 
 # Świat nieskończony: fragmenty 256 × 256 m po 16 × 16 komórek (16 m).
 CHUNK_SIZE = 256.0
@@ -247,8 +281,9 @@ def mix(a, b, t):
 def shade(color, normal):
     """Wypalone oświetlenie: światło otoczenia + słońce (Lambert)."""
     lam = max(0.0, normal[0]*SUN[0] + normal[1]*SUN[1] + normal[2]*SUN[2])
-    s = .58 + .52 * lam
-    return tuple(min(1.0, c * s) for c in color)
+    s = AMBIENT + DIRECT * lam
+    return (min(1.0, color[0] * s * LIGHT[0]), min(1.0, color[1] * s * LIGHT[1]),
+            min(1.0, color[2] * s * LIGHT[2]))
 
 
 def face_normal(a, b, c):
@@ -404,6 +439,28 @@ class MeshBatch(object):
         self.data = []
         return node
 
+    bulk = False                   # True: budowa „od razu” (start), bez dzielenia
+
+    def build_iter(self, parent, part=1500, setup=None):
+        """Buduje węzły partiami po `part` trójkątów, oddając klatkę między nimi
+        (duży las lub miasto nie zatrzymuje obrazu)."""
+        data, self.data = self.data, []
+        if MeshBatch.bulk:
+            part = max(1, len(data))
+        for k in range(0, len(data), part):
+            viz.startLayer(viz.TRIANGLES)
+            for a, b, c, ca, cb, cc in data[k:k + part]:
+                viz.vertexColor(ca); viz.vertex(a)
+                viz.vertexColor(cb); viz.vertex(b)
+                viz.vertexColor(cc); viz.vertex(c)
+            node = viz.endLayer()
+            node.disable(viz.LIGHTING)
+            node.disable(viz.CULL_FACE)
+            if setup:
+                setup(node)
+            node.setParent(parent)
+            yield
+
 
 # ---------- Świat nieskończony: klimat i biomy ----------
 
@@ -477,12 +534,9 @@ class Landscape(object):
         self.chunks = {}
         self.job = None
         self.art_level = DEFAULT_ART_LEVEL
-        viz.clearcolor(*HORIZON)
-        viz.MainScene.fogColor(HORIZON)
-        viz.MainScene.fog(450, 1650)     # mgła liniowa: start, koniec
+        self.tod = TOD_INDEX
         viz.MainWindow.clip(.2, 6000)
-        self.build_sky()
-        self.build_water()
+        self.apply_atmosphere()
         self.start_pos = self.find_start()
         viz.MainView.setPosition([self.start_pos[0], self.start_pos[1], self.start_pos[2]])
         self.load_all_now()
@@ -598,6 +652,17 @@ class Landscape(object):
 
     # --- niebo i woda ---
 
+    def apply_atmosphere(self):
+        # Niebo, mgła i woda w barwach bieżącej pory dnia.
+        viz.clearcolor(*HORIZON)
+        viz.MainScene.fogColor(HORIZON)
+        viz.MainScene.fog(*TOD['fog'])  # mgła liniowa: start, koniec
+        if getattr(self, 'sky', None) is not None:
+            self.sky.remove()
+            self.water.remove()
+        self.build_sky()
+        self.build_water()
+
     def build_sky(self):
         batch = MeshBatch()
         r, slices, stacks = 1000.0, 24, 16
@@ -607,18 +672,33 @@ class Landscape(object):
             phi = elev(s)
             th = math.tau * k / slices
             return (r * math.cos(phi) * math.cos(th), r * math.sin(phi), r * math.cos(phi) * math.sin(th))
-        def color(s):
-            return mix(HORIZON, ZENITH, smoothstep(0.0, .55, elev(s) / (math.pi / 2)) ** .8)
+        def color(p):
+            # Gradient od horyzontu do zenitu + poświata wokół słońca.
+            d = (p[0] / r, p[1] / r, p[2] / r)
+            base = mix(HORIZON, ZENITH, smoothstep(0.0, .55, math.asin(max(-1.0, min(1.0, d[1]))) / (math.pi / 2)) ** .8)
+            g = max(0.0, d[0] * SUN[0] + d[1] * SUN[1] + d[2] * SUN[2]) ** 5 * TOD['glow_k']
+            return mix(base, TOD['glow'], min(1.0, g))
         for s in range(stacks):
             for k in range(slices):
                 a, b = point(s, k), point(s, k + 1)
                 c, d = point(s + 1, k + 1), point(s + 1, k)
-                batch.tri(a, b, c, color(s), color(s), color(s + 1))
-                batch.tri(a, c, d, color(s), color(s + 1), color(s + 1))
+                batch.tri(a, b, c, color(a), color(b), color(c))
+                batch.tri(a, c, d, color(a), color(c), color(d))
+        # Tarcza słońca (rysowana po kopule, więc zawsze na niebie).
+        sx, sy, sz = (c * 900 for c in SUN)
+        ux, uy, uz = (-SUN[2], 0.0, SUN[0])
+        ul = math.hypot(ux, uz) or 1.0
+        ux, uz = ux / ul, uz / ul
+        vx, vy, vz = (SUN[1] * uz - SUN[2] * uy, SUN[2] * ux - SUN[0] * uz, SUN[0] * uy - SUN[1] * ux)
+        rad, n = 34.0, 20
+        ring = [(sx + rad * (math.cos(t) * ux + math.sin(t) * vx), sy + rad * (math.cos(t) * uy + math.sin(t) * vy),
+                 sz + rad * (math.cos(t) * uz + math.sin(t) * vz)) for t in [math.tau * q / n for q in range(n)]]
+        for q in range(n):
+            batch.tri((sx, sy, sz), ring[q], ring[(q + 1) % n], TOD['sun_color'])
         for k in range(slices):
             a, b = point(0, k), point(0, k + 1)
-            batch.tri(a, b, (b[0], -r, b[2]), HORIZON)
-            batch.tri(a, (b[0], -r, b[2]), (a[0], -r, a[2]), HORIZON)
+            batch.tri(a, b, (b[0], -r, b[2]), color(a), color(b), HORIZON)
+            batch.tri(a, (b[0], -r, b[2]), (a[0], -r, a[2]), color(a), HORIZON, HORIZON)
         self.sky = batch.build()
         self.sky.disable(viz.DEPTH_TEST)
         self.sky.drawOrder(-100)
@@ -630,7 +710,7 @@ class Landscape(object):
     def build_water(self):
         s = 4000.0
         self.water = quad((-s, WATER_LEVEL, -s), (s, WATER_LEVEL, -s), (s, WATER_LEVEL, s),
-                          (-s, WATER_LEVEL, s), (.26, .50, .62))
+                          (-s, WATER_LEVEL, s), TOD['water'])
         self.water.alpha(.80)
 
     def follow_camera(self):
@@ -654,16 +734,31 @@ class Landscape(object):
     # --- strumieniowanie fragmentów ---
 
     def load_all_now(self):
-        self.stream(budget=1e9)
+        MeshBatch.bulk = True
+        try:
+            self.stream(budget=1e9)
+        finally:
+            MeshBatch.bulk = False
 
-    def rebuild(self, level):
-        # Nowy poziom sztuki: ten sam teren (to samo ziarno), inna zabudowa.
+    def rebuild(self, level, tod=None):
+        # Nowy poziom sztuki lub pora dnia: ten sam teren (to samo ziarno).
         self.art_level = level
+        if tod is not None and tod != self.tod:
+            self.tod = tod
+            apply_time_of_day(tod)
+            self.apply_atmosphere()
+            self.follow_camera()
         for ch in self.chunks.values():
             ch.root.remove()
         self.chunks.clear()
-        self.job = None
+        self.drop_job()
         self.load_all_now()
+
+    def drop_job(self):
+        # Przerwany fragment w budowie nie może zostać na scenie.
+        if self.job is not None:
+            self.job.close()
+            self.job = None
 
     def stream(self, budget=GEN_BUDGET):
         vx, vy, vz = viz.MainView.getPosition()
@@ -713,9 +808,16 @@ class Landscape(object):
         return self.gen_detail(self.chunks[best])
 
     def gen_chunk(self, key):
+        ch = Chunk(*key)
+        try:
+            yield from self._gen_chunk(key, ch)
+        except GeneratorExit:
+            ch.root.remove()
+            raise
+
+    def _gen_chunk(self, key, ch):
         i, j = key
         N, st = CHUNK_CELLS, GRID
-        ch = Chunk(i, j)
         H = ch.H
         gi0, gj0 = i * N, j * N
         for a in range(-1, N + 2):
@@ -735,6 +837,8 @@ class Landscape(object):
         # Teren w stylu low-poly: każda ścianka ma własny, płaski kolor.
         batch = MeshBatch()
         for a in range(N):
+            if a % 4 == 3:
+                yield
             for b in range(N):
                 p = {}
                 for da, db in ((0, 0), (1, 0), (1, 1), (0, 1)):
@@ -749,19 +853,13 @@ class Landscape(object):
                     pa, pb, pc = (p[q] for q in t3)
                     jitter = 1 + .035 * (((a * 7 + b * 13 + i * 31 + j * 17 + len(t3)) % 5) - 2) / 2.0
                     batch.shaded_tri(pa, pb, pc, tuple(min(1.0, x_ * jitter) for x_ in col))
-        node = batch.build()
-        node.setParent(ch.root)
-        yield
+        yield from batch.build_iter(ch.root, part=800)
         rng = random.Random((SEED * 1000003 + i * 92821 + j * 68917) & 0xffffffff)
         batch, decals = MeshBatch(), MeshBatch()
-        self.build_structures(ch, rng, batch, decals)
-        node = batch.build()
-        if node is not None:
-            node.setParent(ch.root)
-        node = decals.build()
-        if node is not None:
-            node.zoffset(-2, -4)           # wzory leżą na terenie bez migotania
-            node.setParent(ch.root)
+        yield from self.build_structures(ch, rng, batch, decals)
+        yield from batch.build_iter(ch.root)
+        # wzory leżą na terenie bez migotania
+        yield from decals.build_iter(ch.root, setup=lambda n: n.zoffset(-2, -4))
         self.chunks[key] = ch
 
     # --- zabudowa i formy ---
@@ -784,17 +882,19 @@ class Landscape(object):
         if city and lvl >= 3:
             self.build_city(ch, rng, batch, cx, cz, dom)
             ch.features.append(('city', cx, cz))
+            yield
         elif land_ok and flat < 35 and r < .25 and lvl >= 1:
             self.build_village(ch, rng, batch, cx, cz, dom)
             ch.features.append(('village', cx, cz))
+            yield
         if lvl >= 1:
             self.build_bridge(ch, rng, batch)
+            yield
         if dom == 'desert' and mtn < .5 and rng.random() < .45:
             self.build_mesas(ch, rng, batch, decals)
+            yield
         if lvl >= 2:
-            self.build_land_art(ch, rng, batch, decals, dom, flat, low)
-        if rng.random() < .025 and lvl >= 2:
-            self.build_sky_island(ch, rng, batch, max(ch.H.values()))
+            yield from self.build_land_art(ch, rng, batch, decals, dom, flat, low)
         if rng.random() < .35:
             self.build_cloud(ch, rng, batch)
 
@@ -978,26 +1078,6 @@ class Landscape(object):
                 self.zen_rings(ch, decals, x, z, r * 1.1)
                 ch.features.append(('zen', x, z))
 
-    def build_sky_island(self, ch, rng, batch, ground_max):
-        x = ch.x0 + CHUNK_SIZE / 2
-        z = ch.z0 + CHUNK_SIZE / 2
-        base = max(ground_max, 0) + 90
-        R = rng.uniform(22, 34)
-        batch.shaded_cone((x, base, z), R, -R * 1.3, (.50, .42, .34), 9)
-        for k in range(4):
-            a = rng.uniform(0, math.tau)
-            batch.shaded_cone((x + R * .45 * math.cos(a), base, z + R * .45 * math.sin(a)),
-                              R * rng.uniform(.3, .45), -R * rng.uniform(.5, .8), (.44, .37, .30), 6)
-        for k in range(12):
-            a0, a1 = k * math.tau / 12, (k + 1) * math.tau / 12
-            batch.shaded_tri((x, base + .3, z), (x + R * math.cos(a0), base, z + R * math.sin(a0)),
-                             (x + R * math.cos(a1), base, z + R * math.sin(a1)), (.50, .64, .36))
-        for k in range(7):
-            a, r = rng.uniform(0, math.tau), rng.uniform(0, R * .8)
-            self.tree_broadleaf(batch, x + r * math.cos(a), base, z + r * math.sin(a), rng.uniform(6, 9),
-                                (.34, .52, .24))
-        ch.obstacles.append((x - R, x + R, z - R, z + R, base + 10))
-
     def build_cloud(self, ch, rng, batch):
         x = ch.x0 + rng.uniform(0, CHUNK_SIZE)
         z = ch.z0 + rng.uniform(0, CHUNK_SIZE)
@@ -1005,7 +1085,7 @@ class Landscape(object):
         for k in range(rng.randint(4, 7)):
             r = rng.uniform(14, 30)
             batch.blob((x + rng.uniform(-35, 35), y + rng.uniform(-3, 4), z + rng.uniform(-25, 25)),
-                       r * 1.4, r * .55, r, (1, 1, 1), (.80, .84, .90), slices=7, stacks=4, lit=False)
+                       r * 1.4, r * .55, r, TOD['cloud'][0], TOD['cloud'][1], slices=7, stacks=4, lit=False)
 
     # --- land art: wzory wpisane w krajobraz ---
 
@@ -1351,85 +1431,6 @@ class Landscape(object):
             k += 1
         ch.clear_zones.append((x, z, math.hypot(L, W) / 2 + 5))
 
-    def chalk_figure(self, ch, rng, decals):
-        # Biała figura wycięta w darni na zboczu (kreda pod trawą).
-        spots = []
-        for a in range(3, CHUNK_CELLS - 2, 2):
-            for b in range(3, CHUNK_CELLS - 2, 2):
-                if .78 < ch.ny.get((a, b), 1) < .94 and ch.H[a, b] > 15:
-                    spots.append((ch.x0 + a * GRID, ch.z0 + b * GRID))
-        if not spots:
-            return
-        x, z = rng.choice(spots)
-        chalk = (.96, .95, .90)
-        S = rng.uniform(22, 34)
-        w = S * .09
-        motif = rng.choice(['kon', 'olbrzym', 'oko', 'ptak'])
-        if motif == 'kon':
-            # Stylizowany koń z płynnych linii.
-            body = [(x - S, z), (x - S * .4, z + S * .25), (x + S * .4, z + S * .2), (x + S * .8, z + S * .55), (x + S * 1.1, z + S * .5)]
-            self.decal_line(decals, body, w, chalk)
-            self.decal_line(decals, [(x + S * .8, z + S * .55), (x + S * .95, z + S * .8)], w * .7, chalk)
-            self.decal_line(decals, [(x - S, z), (x - S * 1.3, z - S * .2)], w * .7, chalk)
-            for lx in (-S * .6, -S * .35, S * .2, S * .45):
-                self.decal_line(decals, [(x + lx, z + S * .1), (x + lx - S * .1, z - S * .45)], w * .7, chalk)
-        elif motif == 'olbrzym':
-            self.decal_ring(decals, x, z + S * .9, S * .18, w, chalk)
-            self.decal_line(decals, [(x - S * .35, z + S * .55), (x - S * .3, z - S * .3), (x + S * .3, z - S * .3), (x + S * .35, z + S * .55), (x - S * .35, z + S * .55)], w, chalk)
-            self.decal_line(decals, [(x - S * .25, z - S * .3), (x - S * .3, z - S)], w, chalk)
-            self.decal_line(decals, [(x + S * .25, z - S * .3), (x + S * .3, z - S)], w, chalk)
-            for sgn in (-1, 1):
-                self.decal_line(decals, [(x + sgn * S * .35, z + S * .5), (x + sgn * S * .6, z), (x + sgn * S * .65, z - S * .1)], w * .8, chalk)
-                self.decal_line(decals, [(x + sgn * S * .72, z + S * 1.1), (x + sgn * S * .72, z - S * 1.0)], w * .7, chalk)
-        elif motif == 'oko':
-            self.decal_line(decals, [(x - S, z)] + [(x + S * math.cos(math.pi - t * math.pi / 8), z + S * .45 * math.sin(math.pi - t * math.pi / 8)) for t in range(9)], w, chalk)
-            self.decal_line(decals, [(x - S, z)] + [(x + S * math.cos(math.pi - t * math.pi / 8), z - S * .45 * math.sin(math.pi - t * math.pi / 8)) for t in range(9)], w, chalk)
-            self.decal_ring(decals, x, z, S * .28, w, chalk)
-            self.decal_disk(decals, x, z, S * .1, chalk)
-        else:
-            self.decal_line(decals, [(x - S * 1.2, z + S * .3), (x - S * .5, z + S * .05), (x, z), (x + S * .5, z + S * .05), (x + S * 1.2, z + S * .3)], w, chalk)
-            self.decal_line(decals, [(x, z + S * .3), (x, z - S * .7)], w, chalk)
-            self.decal_line(decals, [(x - S * .25, z - S * .9), (x, z - S * .7), (x + S * .25, z - S * .9)], w * .8, chalk)
-        ch.features.append(('chalk', x, z))
-
-    def tree_spiral(self, ch, rng, batch, x, z):
-        # Drzewa posadzone w spiralę: od zieleni w środku do jesiennych barw na zewnątrz.
-        pts = self.spiral_points(x, z, 4, rng.uniform(32, 45), 2.2, rng.uniform(0, 6), 7.5)
-        green, red = (.30, .50, .22), (.88, .36, .16)
-        for k, (tx, tz) in enumerate(pts):
-            t = k / float(max(1, len(pts) - 1))
-            c = mix(mix(green, (.95, .75, .20), min(1.0, t * 2)), red, max(0.0, t * 2 - 1))
-            self.tree_broadleaf(batch, tx, self.mesh_h(tx, tz), tz, rng.uniform(6.5, 8.5), c)
-        ch.clear_zones.append((x, z, 52))
-
-    def fabric_fence(self, ch, rng, batch):
-        # Długa wstęga z tkaniny na słupkach, falująca po wzgórzach.
-        color = rng.choice([(.98, .58, .14), (.95, .72, .12), (.90, .26, .22)])
-        a = rng.uniform(0, math.pi)
-        dx, dz = math.cos(a), math.sin(a)
-        cx, cz = ch.x0 + CHUNK_SIZE / 2, ch.z0 + CHUNK_SIZE / 2
-        L, amp, wl = CHUNK_SIZE * 1.1, rng.uniform(15, 35), rng.uniform(90, 160)
-        prev = None
-        t = -L / 2
-        while t <= L / 2:
-            off = amp * math.sin(t / wl * math.tau)
-            px, pz = cx + dx * t - dz * off, cz + dz * t + dx * off
-            g = self.mesh_h(px, pz)
-            if g < 1.5:
-                prev = None
-                t += 8
-                continue
-            batch.shaded_box((px, g + 2.6, pz), (.18, 5.2, .18), (.35, .30, .25))
-            top, bot = (px, g + 5.0, pz), (px, g + 1.0, pz)
-            if prev:
-                ptop, pbot = prev
-                sag = ((ptop[0] + top[0]) / 2, (ptop[1] + top[1]) / 2 - .35, (ptop[2] + top[2]) / 2)
-                batch.shaded_tri(pbot, ptop, sag, color); batch.shaded_tri(pbot, sag, bot, color)
-                batch.shaded_tri(sag, top, bot, color)
-            prev = (top, bot)
-            t += 8
-        ch.features.append(('fence', cx, cz))
-
     def sand_drawing(self, ch, rng, decals, x, z):
         # Geometryczny rysunek na mokrym piasku plaży.
         wet = mix(self.base_color(x, z), (.45, .40, .32), .4)
@@ -1442,49 +1443,40 @@ class Landscape(object):
             self.decal_ring(decals, x + R * .66 * math.cos(a), z + R * .66 * math.sin(a), R * .34, .8, wet)
         ch.clear_zones.append((x, z, R + 3))
 
-    def lanterns(self, ch, rng, batch):
-        # Lampiony unoszące się na spokojnej wodzie przy brzegu.
-        water = [(ch.x0 + a * GRID, ch.z0 + b * GRID) for a in range(1, CHUNK_CELLS, 2)
-                 for b in range(1, CHUNK_CELLS, 2) if -6 < ch.H[a, b] < -1]
-        if len(water) < 4:
-            return
-        cx, cz = rng.choice(water)
-        for k in range(rng.randint(25, 45)):
-            lx, lz = cx + rng.gauss(0, 18), cz + rng.gauss(0, 18)
-            if self.terrain_h(lx, lz) > -.5:
-                continue
-            c = rng.choice([(1.0, .78, .40), (1.0, .62, .34), (1.0, .88, .60)])
-            batch.shaded_box((lx, .7, lz), (1.4, 1.2, 1.4), c)
-            batch.shaded_box((lx, 1.45, lz), (.9, .3, .9), mix(c, (1, 1, 1), .4))
-        ch.features.append(('lanterns', cx, cz))
-
     def build_land_art(self, ch, rng, batch, decals, dom, flat, low):
         S = CHUNK_SIZE
         mtn = smoothstep(.10, .38, self.climate(ch.x0 + S / 2, ch.z0 + S / 2)[4])
+        yield
         if dom == 'meadow' and rng.random() < .22:
             spot = self.flat_spot(ch, rng, 60, .97, 4, 90)
             if spot:
                 self.crop_circle(ch, rng, decals, *spot)
                 ch.features.append(('crop', spot[0], spot[1]))
+        yield
         if dom in ('meadow', 'savanna', 'autumn') and rng.random() < .14:
             spot = self.flat_spot(ch, rng, 50, .96, 4, 90)
             if spot:
                 self.hay_bales(ch, rng, batch, *spot)
                 ch.features.append(('hay', spot[0], spot[1]))
+        yield
         if mtn > .3 and rng.random() < .45:
             self.petroglyphs(ch, rng, decals)
+        yield
         if mtn > .3 and rng.random() < .35:
             self.cairns(ch, rng, batch)
+        yield
         if dom == 'tundra' and rng.random() < .3:
             spot = self.flat_spot(ch, rng, 55, .96, 3, 200)
             if spot:
                 self.snow_art(ch, rng, decals, *spot)
                 ch.features.append(('snow', spot[0], spot[1]))
+        yield
         if dom in ('savanna', 'meadow', 'tundra', 'taiga') and rng.random() < .07:
             spot = self.flat_spot(ch, rng, 25, .93, 6, 160)
             if spot:
                 self.stone_circle(ch, rng, batch, *spot)
                 ch.features.append(('stones', spot[0], spot[1]))
+        yield
         if self.art_level < 4:
             if rng.random() < .25:
                 spot = self.flat_spot(ch, rng, 25, .95, 1.2, 3.5)
@@ -1492,32 +1484,25 @@ class Landscape(object):
                     self.stone_spiral(ch, rng, batch, *spot)
                     ch.features.append(('spiral', spot[0], spot[1]))
             return
+        yield
         if dom in ('meadow', 'autumn', 'sakura') and rng.random() < .08:
             spot = self.flat_spot(ch, rng, 45, .97, 4, 90)
             if spot:
                 self.hedge_maze(ch, rng, batch, decals, *spot)
                 ch.features.append(('maze', spot[0], spot[1]))
+        yield
         if dom in ('meadow', 'sakura') and rng.random() < .15:
             spot = self.flat_spot(ch, rng, 65, .97, 4, 70)
             if spot:
                 self.tulip_field(ch, rng, decals, *spot)
                 ch.features.append(('tulips', spot[0], spot[1]))
-        if dom in ('meadow', 'savanna', 'autumn') and rng.random() < .18:
-            self.chalk_figure(ch, rng, decals)
-        if dom in ('meadow', 'autumn', 'sakura') and rng.random() < .07:
-            spot = self.flat_spot(ch, rng, 55, .96, 4, 90)
-            if spot:
-                self.tree_spiral(ch, rng, batch, *spot)
-                ch.features.append(('treespiral', spot[0], spot[1]))
-        if dom in ('meadow', 'savanna', 'tundra') and rng.random() < .05:
-            self.fabric_fence(ch, rng, batch)
+        yield
         if rng.random() < .15:
             spot = self.flat_spot(ch, rng, 25, .95, 1.2, 3.5)
             if spot:
                 self.sand_drawing(ch, rng, decals, *spot)
                 ch.features.append(('sanddraw', spot[0], spot[1]))
-        if dom != 'tundra' and rng.random() < .10:
-            self.lanterns(ch, rng, batch)
+        yield
         if rng.random() < .25:
             spot = self.flat_spot(ch, rng, 25, .95, 1.2, 3.5)
             if spot:
@@ -1572,6 +1557,8 @@ class Landscape(object):
         for gx in range(n):
             yield                         # co rząd kandydatów – oddaj klatkę
             for gz in range(n):
+                if gz == n // 2:
+                    yield
                 x = ch.x0 + gx * step + rng.uniform(0, step)
                 z = ch.z0 + gz * step + rng.uniform(0, step)
                 pick = rng.random()
@@ -1623,11 +1610,14 @@ class Landscape(object):
                 else:
                     self.tree_broadleaf(batch, x, g, z, size, (.28 + rng.uniform(0, .12), .46 + rng.uniform(0, .08), .21))
                 count += 1
-        node = batch.build()
-        if node is None:
-            node = viz.addGroup()
-        node.setParent(ch.root)
-        ch.detail = node
+        group = viz.addGroup()
+        group.setParent(ch.root)
+        try:
+            yield from batch.build_iter(group)
+        except GeneratorExit:
+            group.remove()
+            raise
+        ch.detail = group
 
     # --- łagodne omijanie przeszkód ---
 
@@ -1905,6 +1895,66 @@ class Glider(object):
 
 # ---------- Przebieg ćwiczenia ----------
 
+def make_wind_wav(path, seconds=12.0, rate=22050):
+    """Szum wiatru generowany w kodzie (brak zewnętrznych plików): filtrowany szum
+    z wolnymi porywami; koniec płynnie przechodzi w początek, więc pętla jest bez szwu."""
+    rng = random.Random(7)
+    n, fade = int(seconds * rate), int(1.5 * rate)
+    total = n + fade
+    out = [0.0] * total
+    lo = lo2 = 0.0
+    for k in range(total):
+        w = rng.uniform(-1, 1)
+        lo += (w - lo) * .045                   # niskie „buczenie” powietrza
+        lo2 += (w - lo2) * .18                  # wyższy, szeleszczący składnik
+        t = (k % n) / float(rate)
+        gust = .62 + .22 * math.sin(math.tau * t * 2 / seconds) + .16 * math.sin(math.tau * t * 5 / seconds + 1.3)
+        out[k] = (lo * 3.2 + (lo2 - lo) * .55) * gust
+    for k in range(fade):                       # przenikanie końca w początek
+        a = k / float(fade)
+        out[k] = out[k] * a + out[n + k] * (1 - a)
+    peak = max(abs(v) for v in out[:n]) or 1.0
+    frames = b''.join(struct.pack('<h', int(32767 * .9 * v / peak)) for v in out[:n])
+    with wave.open(path, 'wb') as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes(frames)
+
+
+class Wind(object):
+    """Cichy szum wiatru: głośniejszy przy locie, cichy w zawisie (bez nagłych zmian)."""
+
+    def __init__(self):
+        self.audio, self.on, self.level = None, WIND_VOLUME > 0, 0.0
+        if not self.on:
+            return
+        try:
+            path = os.path.join(tempfile.gettempdir(), 'lot_uwagi_wiatr_v1.wav')
+            if not os.path.exists(path):
+                make_wind_wav(path)
+            self.audio = viz.addAudio(path)
+            self.audio.loop(viz.ON)
+            self.audio.volume(0)
+            self.audio.play()
+        except Exception as exc:
+            print('Brak dźwięku wiatru:', exc)
+            self.audio = None
+
+    def toggle(self):
+        self.on = not self.on
+
+    def update(self, dt, speed, active):
+        if self.audio is None:
+            return
+        target = 0.0
+        if self.on and active:
+            target = WIND_VOLUME * (.10 + .40 * min(1.0, speed / CRUISE_SPEED))
+        self.level += (target - self.level) * min(1.0, dt * 1.5)
+        self.audio.volume(self.level)
+        self.audio.setRate(.92 + .16 * min(1.0, speed / CRUISE_SPEED))
+
+
 class Experience(object):
     def __init__(self, land, glider):
         self.land, self.glider = land, glider
@@ -1933,8 +1983,8 @@ class Experience(object):
         self.text.setScale([.0235] * 3)
         self.text.color(.96, .93, .84)
         self.text.disable(viz.LIGHTING)
-        self.hint = viz.addText3D('ENTER/A: start   SPACJA/spust: lot / zawis   [ ] lub B przed startem: suwak\n'
-                                  'P/B: pauza   R: reset   H: napisy   V: winieta   ESC: wyjście')
+        self.hint = viz.addText3D('ENTER/A start   SPACJA/spust lot/zawis   przed startem: [ ]/B ludzka ręka, T/grip pora dnia\n'
+                                  'P/B pauza   R reset   H napisy   V winieta   M dźwięk   ESC wyjście')
         self.hint.setParent(self.panel)
         self.hint.alignment(viz.ALIGN_CENTER_CENTER)
         self.hint.setPosition([0, -.105, -.005])
@@ -1970,8 +2020,22 @@ class Experience(object):
         self.slider_label.setScale([.015] * 3)
         self.slider_label.color(.95, .82, .55)
         self.slider_label.disable(viz.LIGHTING)
-        self.starting = 0                  # >0: przebudowa krainy przed startem
+        self.tod = land.tod
+        self.starting = None               # None | 'out' | 'build' | 'in' – przebudowa krainy
+        self.load_t, self.load_frames = 0.0, 0
         self.fly_after = False
+        self.free = False                  # lot swobodny po zakończeniu sesji
+        self.wind = Wind()
+        self.loading = viz.addText3D('Buduję krainę…')
+        self.loading.setParent(glider.overlay)
+        self.loading.alignment(viz.ALIGN_CENTER_CENTER)
+        self.loading.setPosition([0, 0, .38])
+        self.loading.setScale([.018] * 3)
+        self.loading.color(.92, .90, .84)
+        self.loading.disable(viz.LIGHTING)
+        self.loading.disable(viz.DEPTH_TEST)
+        self.loading.drawOrder(1200)
+        self.loading.visible(False)
         self.update_slider()
         self.current_biome, self.biome_candidate, self.biome_timer = None, None, 0.0
         self.biome_msg_until = -1.0
@@ -1980,8 +2044,8 @@ class Experience(object):
 
     def update_slider(self):
         self.knob.setPosition([self.slider_x[self.level], 0, -.002])
-        self.slider_label.message('Ludzka ręka: %d – %s      [ ]  lub  0–%d' % (
-            self.level, ART_LEVELS[self.level], len(ART_LEVELS) - 1))
+        self.slider_label.message('Ludzka ręka: %d – %s        Pora dnia: %s' % (
+            self.level, ART_LEVELS[self.level], TIMES_OF_DAY[self.tod]['name']))
         self.slider.visible(not self.running and not self.starting)
 
     def set_level(self, level):
@@ -1993,6 +2057,13 @@ class Experience(object):
     def level_step(self, d):
         self.set_level(self.level + d)
 
+    def tod_cycle(self):
+        # T / grip przed startem: kolejna pora dnia.
+        if self.running or self.starting:
+            return
+        self.tod = (self.tod + 1) % len(TIMES_OF_DAY)
+        self.update_slider()
+
     def level_cycle(self):
         # Kontroler (B przed startem): kolejny poziom, po ostatnim – od zera.
         self.set_level((self.level + 1) % len(ART_LEVELS))
@@ -2001,15 +2072,16 @@ class Experience(object):
         # ENTER / A: start sesji (po ewentualnej przebudowie krainy).
         if self.running or self.starting:
             return
-        if self.level != self.land.art_level:
-            self.starting = 3              # pokaż komunikat, przebuduj za 2 klatki
+        if self.level != self.land.art_level or self.tod != self.land.tod:
+            # Łagodne wygaszenie, przebudowa pod zasłoną, rozjaśnienie.
+            self.starting, self.load_t = 'out', 0.0
             self.update_slider()
             self.refresh()
             return
         self.begin()
 
     def begin(self):
-        self.running, self.paused = True, False
+        self.running, self.paused, self.free = True, False, False
         self.elapsed = 0.0
         self.update_slider()
         self.refresh()
@@ -2021,12 +2093,17 @@ class Experience(object):
             if not self.running:           # trwa przebudowa – lot ruszy po niej
                 self.fly_after = True
                 return
+        if self.running and not self.paused and self.elapsed >= SESSION_SECONDS and not self.free:
+            self.free = True               # po sesji: lot swobodny bez limitu
+            self.flying = False
         if self.can_fly():
             self.flying = not self.flying
             self.refresh()
 
     def reset(self):
-        self.flying = False
+        if self.starting:
+            return
+        self.flying, self.free = False, False
         self.running, self.paused = False, False
         self.elapsed = 0.0
         self.glider.reset()
@@ -2040,7 +2117,7 @@ class Experience(object):
             self.level_cycle()
 
     def pause(self):
-        if self.running and self.elapsed < SESSION_SECONDS:
+        if self.running and (self.elapsed < SESSION_SECONDS or self.free):
             self.paused = not self.paused
             self.flying = False
             self.refresh()
@@ -2051,7 +2128,7 @@ class Experience(object):
             node.visible(self.show_text)
 
     def can_fly(self):
-        return self.running and not self.paused and self.elapsed < SESSION_SECONDS
+        return self.running and not self.paused and (self.elapsed < SESSION_SECONDS or self.free)
 
     def refresh(self):
         # Ćwiczenie inspirowane „Blisko–daleko” (katalog CBT/MBCT, nr 3):
@@ -2064,14 +2141,16 @@ class Experience(object):
             message = 'Lot uwagi\nIle ludzkiej ręki w krajobrazie?\nENTER lub A – start.'
         elif self.paused:
             message = 'Pauza. Szybowiec wisi w miejscu.\nMożesz przerwać w dowolnym momencie.\nP lub B – wróć do lotu.'
-        elif f >= 1:
-            message = 'Na dziś wystarczy.\nSzybowiec zawisł w powietrzu.\nZauważ kontakt stóp z podłożem.'
+        elif f >= 1 and not self.free:
+            message = 'Na dziś wystarczy. Zauważ kontakt stóp z podłożem.\nSPACJA lub spust – leć dalej bez limitu czasu.\nESC – wyjście.'
         elif g.fade is not None or g.clock < g.returned_until:
             message = 'Wracasz do ostatniego spokojnego miejsca.\nNic się nie stało.\nMożesz lecieć dalej.'
         elif g.correcting:
             message = 'Szybowiec łagodnie się wznosi\nnad przeszkodą.\nNic nie musisz robić.'
         elif self.elapsed < self.biome_msg_until:
             message = 'Nowa kraina: %s.\nZauważ jej kolory i kształty.' % self.current_biome
+        elif self.free:
+            message = 'Lot swobodny – bez limitu czasu.\nP – pauza, ESC – wyjście.'
         elif f < .10:
             message = 'Naciśnij SPACJĘ lub spust, aby lecieć.\nSzybowiec leci tam, gdzie patrzysz.\nPonowne naciśnięcie – zawiśnie.'
         elif f < .28:
@@ -2089,7 +2168,9 @@ class Experience(object):
         if message != self.last_message:
             self.text.message(message)
             self.last_message = message
-        if not self.can_fly():
+        if not self.running:
+            status, color = 'Świat nr %d' % SEED, (.75, .75, .72)
+        elif not self.can_fly():
             status, color = '', (.7, .7, .7)
         elif self.flying:
             status, color = 'LOT >', (.65, .90, .65)
@@ -2118,11 +2199,7 @@ class Experience(object):
 
     def update(self, dt):
         if self.starting:
-            self.starting -= 1
-            if self.starting == 0:
-                self.land.rebuild(self.level)
-                self.begin()
-                self.flying, self.fly_after = self.fly_after, False
+            self.update_loading(dt)
             return
         if self.glider.fade is not None or not self.can_fly():
             self.flying = False
@@ -2132,6 +2209,30 @@ class Experience(object):
             if self.running:
                 self.elapsed = min(SESSION_SECONDS, self.elapsed + dt)
         self.glider.update(dt, self.flying and self.can_fly())
+        self.wind.update(dt, self.glider.speed, not self.paused)
+        self.refresh()
+
+    def update_loading(self, dt):
+        veil = self.glider.veil
+        self.load_t += dt
+        if self.starting == 'out':
+            veil.alpha(min(1.0, self.load_t / .5))
+            if self.load_t >= .5:
+                self.loading.visible(True)
+                self.starting, self.load_frames = 'build', 2   # niech napis się narysuje
+        elif self.starting == 'build':
+            self.load_frames -= 1
+            if self.load_frames <= 0:
+                self.land.rebuild(self.level, self.tod)
+                self.loading.visible(False)
+                self.begin()
+                self.starting, self.load_t = 'in', 0.0
+        else:
+            veil.alpha(max(0.0, 1 - self.load_t / .8))
+            if self.load_t >= .8:
+                self.starting = None
+                self.flying, self.fly_after = self.fly_after, False
+                self.update_slider()
         self.refresh()
 
 
@@ -2143,6 +2244,7 @@ buttons = ControllerButtons(display, [
     ('CONTROLLER_A_BUTTON', experience.primary),
     ('CONTROLLER_B_BUTTON', experience.b_button),
     ('CONTROLLER_TRIGGER_BUTTON', experience.toggle_flight),
+    ('CONTROLLER_SQUEEZE_BUTTON', experience.tod_cycle),
 ])
 
 vizact.onkeydown(viz.KEY_RETURN, experience.primary)
@@ -2155,6 +2257,8 @@ for _k in range(len(ART_LEVELS)):
 vizact.onkeydown('r', experience.reset)
 vizact.onkeydown('h', experience.toggle_text)
 vizact.onkeydown('v', glider.toggle_vignette)
+vizact.onkeydown('t', experience.tod_cycle)
+vizact.onkeydown('m', experience.wind.toggle)
 vizact.onkeydown(viz.KEY_HOME, glider.home)
 vizact.onmousedown(viz.MOUSEBUTTON_LEFT, glider.capture_mouse)
 vizact.onmousedown(viz.MOUSEBUTTON_RIGHT, glider.release_mouse)
