@@ -28,10 +28,11 @@ Dźwięki typu ASMR są tu *materiałem*, nie techniką terapeutyczną: doświad
 
 ## Element artystyczny
 Sztuka jest samym ćwiczeniem: kotwicą jest **dźwięk powstawania dzieła**, a dzieło rośnie tylko wtedy, gdy ten dźwięk słychać.
-- **Obraz:** „świt nad wodą” malowany pociągnięcie po pociągnięciu (niebo, woda, słońce, wzgórza, odbicie, trzciny).
-- **Szkic ołówkiem:** martwa natura ze słoikiem i pędzlami, kontur prowadzony dwa razy, potem cień.
-- **Słoik z wodą:** pędzel zatacza kręgi, woda drga i mętnieje od farby.
-- **Paleta:** szpachelka rozciera błękit i ochrę w szarą zieleń.
+Kotwice idą w porządku pracy malarza: szkic, mieszanie farby, malowanie, płukanie pędzla.
+- **Szkic ołówkiem:** martwa natura ze słoikiem i pędzlami, kontur prowadzony dwa razy, potem cień kreskowany zygzakiem.
+- **Paleta:** szpachelka nabiera ochrę, czerwień i biel na jedną kupkę i rozciera je w pomarańcz, potem błękit, czerwień i biel w fiolet. Każde skrobnięcie w nagraniu to jedno pociągnięcie szpachelki.
+- **Obraz:** „świt nad wodą”. Niebo, woda i ciemny brzeg są już podmalowane; pędzel dodaje słońce i jego odbicie zmieszanym pomarańczem, potem wzgórza i obłoki zmieszanym fioletem – jedno krótkie pociągnięcie na każdy dźwięk pędzla. Przy podniesieniu macza się w kupce farby na palecie i wraca po farbę co dziesięć pociągnięć albo przy zmianie barwy (dźwięk płótna na ten czas cichnie).
+- **Słoik z wodą:** pędzel zatacza kręgi przy dnie, stuka o szkło, ociera się o brzeg, jego fioletowe włosie się domywa, a woda robi się bladoróżowa i mętna. Odstawiony opiera się o brzeg słoika.
 - **Dźwięk steruje ruchem:** program czyta głośność nagrania i znajduje w nim „gesty”. Narzędzie dotyka powierzchni, gdy dźwięk się zaczyna, sunie szybciej, gdy jest głośniej, i odrywa się w ciszy. Ruch trzyma się odtwarzania, a po podmianie nagrania dopasowuje się sam.
 - **Bez dłoni i postaci:** narzędzia poruszają się same, ale jak prowadzone ręką: unoszą się łukiem, pochylają w kierunku ruchu, zwalniają na końcach. Świeża farba błyszczy, potem wysycha.
 - **Światło:** ciepła lampa nad sztalugą z miękkimi cieniami (także narzędzi), księżyc przez okno z pyłkami kurzu w smudze i nocny widok za oknem z paralaksą (księżyc, gwiazdy, chmury, wzgórza, domy, latarnia, drzewo).
@@ -43,7 +44,7 @@ Sztuka jest samym ćwiczeniem: kotwicą jest **dźwięk powstawania dzieła**, a
 | przed startem | Powitanie | Pracownia w półmroku, tytuł; start ENTER / A |
 | 0:00–0:25 | Wprowadzenie | Tylko słuchasz, nic nie musisz poczuć; gdy uwaga odpłynie, wróć |
 | 0:25–1:00 | Orientacja | Każde miejsce gra ok. 5 s, żebyś poznał(a) kierunki dźwięków |
-| 1:00–3:20 | Cztery kotwice | Po 35 s: pędzel → ołówek → woda → szpachelka, w połowie pytanie o uwagę |
+| 1:00–3:20 | Cztery kotwice | Po 35 s: ołówek → szpachelka → pędzel na płótnie → pędzel w wodzie, w połowie pytanie o uwagę |
 | 3:20–4:00 | Własna kotwica | Wybór wzrokiem (ok. 1,6 s) albo cisza |
 | 4:00–4:30 | Zakończenie | Dźwięki cichną; uwaga na ciszę i ciało; ponowny start lub wyjście |
 
@@ -88,7 +89,7 @@ Tryb w `MARKER_MODE`: `OFF` / `TTL` / `NDT`, jak w szablonie kursu.
 | 4 / 5 | ABORT / RESET | R lub ESC w trakcie / powrót do początku |
 | 6 / 7 | PAUZA / WZNOWIENIE | P / B |
 | 10 / 11 / 13 / 12 | ORIENTACJA / CWICZENIE / WYBOR / ZAKONCZENIE | 0:25 / 1:00 / 3:20 / 4:00 |
-| 21–24 | KOTWICA_1…4 | początek kotwicy (pędzel, ołówek, woda, paleta) |
+| 21–24 | KOTWICA_1…4 | początek kotwicy, według narzędzia: 21 pędzel, 22 ołówek, 23 woda, 24 paleta (padają w kolejności 22, 24, 21, 23) |
 | 31–34 | WYBRANO_1…4 | kotwica wybrana wzrokiem |
 | 40 | POWROT | uczestnik zaznaczył powrót uwagi |
 
@@ -106,7 +107,7 @@ Zmiany fizjologiczne nie dowodzą poprawy dobrostanu.
 - **Desktop, sterowany skryptem (Vizard 8, RTX 2050, 10.12.2026): ZALICZONO.**
   - Shadery kompilują się.
   - Pełne przebiegi w przyspieszeniu 6× i w czasie rzeczywistym przechodzą z pauzą, powrotem, wyborem wzrokiem, resetem i wcześniejszym końcem.
-  - Markery padają w kolejności; wszystkie cztery dzieła kończą się w swoim czasie; ok. 60 kl./s.
+  - Markery padają w kolejności 22, 24, 21, 23; wszystkie cztery dzieła kończą się w swoim czasie; ok. 60 kl./s.
   - Ruch narzędzi zaczyna się 0,02–0,06 s po dźwięku; prędkość idzie za głośnością (r = 0,76–0,85, ołówek 0,41).
 - **Pliki dźwiękowe** (mono 16 bit PCM, wczytują się i sterują ruchem): ZALICZONO.
 - **Reset, wcześniejszy koniec, ponowny start:** ZALICZONO.

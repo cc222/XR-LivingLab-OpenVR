@@ -28,10 +28,11 @@ ASMR-style sounds are the *material* here, not a therapy technique: the experien
 
 ## Art and its role
 The art is the exercise itself: the anchor is **the sound of a work being made**, and the work only grows while that sound plays.
-- **Painting:** "dawn over water", painted stroke by stroke (sky, water, sun, hills, reflection, reeds).
-- **Pencil sketch:** a still life of a jar with brushes, outlined twice, then shaded.
-- **Water jar:** the brush circles, ripples spread and the water slowly clouds with paint.
-- **Palette:** the knife mixes blue and ochre into grey-green.
+The anchors follow a painter's order of work: sketch, mix the paint, paint, rinse the brush.
+- **Pencil sketch:** a still life of a jar with brushes, outlined twice, then shaded with zigzag hatching.
+- **Palette:** the knife scoops ochre, red and white into one pile and mixes them into orange, then blue, red and white into violet. Each scrape in the recording is one knife stroke.
+- **Painting:** "dawn over water". Sky, water and the dark shore are already underpainted; the brush adds the sun and its reflection in the mixed orange, then the hills and clouds in the mixed violet, one short stroke per brush sound. It dabs the paint from the palette piles when picked up and goes back for more every ten strokes or when the colour changes (the canvas sound fades out during that trip).
+- **Water jar:** the brush circles near the bottom, taps the glass, wipes on the rim, and its violet bristles wash clean while the water turns a pale, muddy pink. At rest it leans on the rim.
 - **Sound drives motion:** the program reads each recording's volume and finds its "gestures". A tool touches down when a sound starts, moves faster when it's louder and lifts off in silence. The motion stays in sync with playback, and swapping in a new recording just works.
 - **No hands or characters:** the tools move by themselves, but like a hand would: lifting in an arc, leaning into the stroke, slowing at each end. Fresh paint glistens, then dries.
 - **Light:** a warm lamp over the easel with soft shadows (including the moving tools), moonlight through the window with drifting dust, and a night view outside (moon, stars, clouds, hills, houses, streetlamp, tree) with parallax.
@@ -43,7 +44,7 @@ The art is the exercise itself: the anchor is **the sound of a work being made**
 | before start | Welcome | Dim studio, title; start with ENTER / A |
 | 0:00–0:25 | Introduction | Just listen, nothing to feel; when your mind wanders, come back |
 | 0:25–1:00 | Orientation | Each place plays for ~5 s so you learn where sounds come from |
-| 1:00–3:20 | Four anchors | 35 s each: brush → pencil → water → palette knife, with an attention prompt halfway |
+| 1:00–3:20 | Four anchors | 35 s each: pencil → palette knife → brush on canvas → brush in water, with an attention prompt halfway |
 | 3:20–4:00 | Your anchor | Look at a place for ~1.6 s to choose it, or stay with the silence |
 | 4:00–4:30 | Closing | Sounds fade; attention to silence and body; restart or exit |
 
@@ -88,7 +89,7 @@ Set `MARKER_MODE` to `OFF` / `TTL` / `NDT`, as in the course template.
 | 4 / 5 | ABORT / RESET | R or ESC during a run / back to start |
 | 6 / 7 | PAUSE / RESUME | P / B |
 | 10 / 11 / 13 / 12 | ORIENTATION / EXERCISE / CHOICE / CLOSING | 0:25 / 1:00 / 3:20 / 4:00 |
-| 21–24 | ANCHOR_1…4 | start of each anchor (brush, pencil, water, palette) |
+| 21–24 | ANCHOR_1…4 | start of the anchor, by tool: 21 brush, 22 pencil, 23 water, 24 palette (they fire in the order 22, 24, 21, 23) |
 | 31–34 | CHOSEN_1…4 | anchor chosen by gaze |
 | 40 | RETURN | participant marked a return of attention |
 
@@ -106,7 +107,7 @@ Physiological changes do not prove improved well-being.
 - **Desktop, script-driven (Vizard 8, RTX 2050, 10 Dec 2026): PASS.**
   - Shaders compile.
   - Full runs at 6× speed and in real time pass with pause, return, gaze choice, reset and early end.
-  - Markers fire in order; all four artworks finish on time; ~60 fps.
+  - Markers fire in the order 22, 24, 21, 23; all four artworks finish on time; ~60 fps.
   - Tool motion starts 0.02–0.06 s after each sound; speed follows volume (r = 0.76–0.85, pencil 0.41).
 - **Sound files** (mono 16-bit PCM, load and drive motion): PASS.
 - **Reset, early end, restart:** PASS.

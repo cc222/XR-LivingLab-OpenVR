@@ -9,14 +9,17 @@
 Ćwiczenie: uważne słuchanie z kotwicą dźwiękową (MBCT, por. ćwiczenie 5
 „Powrót do kotwicy”). Uczestnik siedzi nocą w małej pracowni malarskiej.
 Cztery miejsca odzywają się po kolei cichymi, bliskimi dźwiękami pracy nad
-dziełem: pędzel na płótnie, ołówek na papierze, pędzel płukany w słoiku
-z wodą i szpachelka na palecie. Dźwięk jest kotwicą uwagi; gdy uwaga odpłynie,
+dziełem – w porządku pracy malarza: ołówek na papierze (szkic), szpachelka na
+palecie (mieszanie farby), pędzel na płótnie (malowanie) i pędzel płukany
+w słoiku z wodą. Dźwięk jest kotwicą uwagi; gdy uwaga odpłynie,
 uczestnik to zauważa i łagodnie wraca (może to zaznaczyć spustem / SPACJĄ).
 Na końcu sam wybiera kotwicę wzrokiem.
 
 Obraz, szkic i mieszanie farby powstają na oczach uczestnika i idą za
 obwiednią głośności aktualnie granego pliku – po podmianie nagrania ruch
-narzędzia nadal zgadza się z dźwiękiem.
+narzędzia nadal zgadza się z dźwiękiem. Pędzel i szpachelka robią jedno
+pociągnięcie na każdy dźwięk nagrania; pędzel maluje barwami zmieszanymi
+wcześniej na palecie i co kilka pociągnięć wraca do niej po farbę.
 
 Uruchom F5 w Vizardzie, wybierz Desktop lub VR.
 
@@ -44,6 +47,10 @@ import viz
 import vizact
 import vizinput
 import vizshape
+try:
+    import vizfx             # shadery Vizarda dla pokoju z pliku (ROOM_MODEL)
+except ImportError:
+    vizfx = None
 
 # ---------------------------------------------------------------------------
 # KONFIGURACJA
@@ -69,6 +76,10 @@ ORIENT_TEXT_S = 8.0      # napis orientacji, zanim odezwie się pierwsze miejsce
 PREVIEW_S = 6.0          # każde miejsce odzywa się na chwilę (4 x)
 T_EXERCISE = 60.0        # początek ćwiczenia: cztery kotwice po kolei
 GUIDED_S = 35.0          # czas jednej kotwicy
+# Kolejność kotwic (numery miejsc: 0 pędzel, 1 ołówek, 2 woda, 3 paleta) – jak przy pracy
+# nad obrazem: szkic, mieszanie farby, malowanie, płukanie pędzla. Markery 21..24 zostają
+# przypisane do narzędzi (21 = pędzel itd.), zmienia się tylko kolejność, w jakiej padają.
+ORDER = (1, 3, 0, 2)
 CHOICE_S = 40.0          # własna kotwica wybrana wzrokiem
 CLOSE_S = 30.0           # zakończenie
 T_CHOICE = T_EXERCISE + 4 * GUIDED_S
@@ -94,7 +105,7 @@ SYNC_SHIFT = 0.0         # dostrojenie ruchu do dźwięku (s): + gdy ruch widać
 M_START, M_END, M_TEST, M_ABORT, M_RESET = 1, 2, 3, 4, 5
 M_PAUSE, M_RESUME = 6, 7
 M_ORIENT, M_EXERCISE, M_CLOSE, M_CHOICE = 10, 11, 12, 13
-M_ANCHOR_BASE = 20       # 21..24 – początek kolejnej kotwicy (pędzel, ołówek, woda, paleta)
+M_ANCHOR_BASE = 20       # 21..24 – początek kotwicy: pędzel, ołówek, woda, paleta (grają w kolejności ORDER)
 M_CHOSEN_BASE = 30       # 31..34 – kotwica wybrana wzrokiem
 M_RETURN = 40            # uczestnik zaznaczył powrót uwagi
 
@@ -106,8 +117,88 @@ FONT_BODY = 'EBGaramond-Medium.ttf'      # napisy (OFL)
 FONT_FALLBACK = 'Palatino Linotype ; Georgia ; Times New Roman'
 
 # Pokój (metry): uczestnik siedzi w punkcie (0, 0, 0) twarzą do sztalugi (+Z)
-ROOM_X, ROOM_Z0, ROOM_Z1, ROOM_H = 2.3, -1.9, 3.2, 2.7
-WINDOW = dict(z0=1.25, z1=2.45, y0=1.05, y1=2.15)     # okno w lewej ścianie
+# ROOM_MODEL: pokój z pliku glTF, oświetlany przez vizfx (shadery Vizarda).
+# None = dawny pokój budowany w kodzie (mniejszy, z jednym oknem).
+ROOM_MODEL = 'models/japanese_traditional_room.glb'   # Sketchfab, jrevel, CC BY 4.0
+if ROOM_MODEL:
+    # Model obrócony tak, że ściana z oknami jest po lewej (x = -ROOM_X),
+    # a ściana na wprost wypada tuż za sztalugą.
+    ROOM_POSE = dict(yaw=90.0, pos=(-0.75, 0.0, -1.25))
+    ROOM_X, ROOM_Z0, ROOM_Z1, ROOM_H = 3.0, -5.75, 3.25, 3.0
+    # Szyby całej lewej ściany: moduły co 1,5 m, w każdym słupek po bokach,
+    # dwa pionowe szczebliny i dwa poziome (wymiary zmierzone w modelu).
+    WINDOW = dict(z0=-5.75, z1=3.25, y0=.286, y1=2.176, module=1.5, stile=.092,
+                  mullions=(.529, .971), rails=(.911, 1.541), bar=.006)
+    ROOM_ENV = .04           # vizfx: siła wbudowanego "dziennego" światła otoczenia (1 = dzień)
+    ROOM_LAMP = .25          # jasność lampy na modelach z plików: pokój i meble (1 = jak na obiektach z kodu)
+    ROOM_MOON = .8           # vizfx: jasność księżyca wpadającego przez okna
+    ROOM_WORK = .35          # vizfx: światło robocze grającego miejsca na podłodze
+else:
+    ROOM_X, ROOM_Z0, ROOM_Z1, ROOM_H = 2.3, -1.9, 3.2, 2.7
+    WINDOW = dict(z0=1.25, z1=2.45, y0=1.05, y1=2.15)     # okno w lewej ścianie
+    ROOM_ENV, ROOM_LAMP = .04, 1.0                        # meble z plików: jak wyżej
+
+# Sztaluga z pliku (Sketchfab, Every 3D, CC BY 4.0; środkowa, pusta z trzech w pliku).
+# Płótno (z kodu – na nim się maluje) stoi na jej półce i opiera się o maszt.
+# None = sztaluga budowana w kodzie.
+EASEL_MODEL = 'models/easel.glb'        # drewno przyciemnione w pliku (baseColorFactor), by pasowało do pokoju
+EASEL_POS = (0.0, 0.0, 2.0425)          # położenie modelu (półka 0,763 m, maszt pochylony ok. 9°)
+if EASEL_MODEL:
+    CANVAS_POSE = ((0.0, 1.221, 1.725), 9.0)   # środek płótna i odchylenie od pionu (2,5 cm przed maszt:
+                                                # zasłania przesuwny uchwyt sztalugi na 1,45 m)
+else:
+    CANVAS_POSE = ((0.0, 1.15, 1.75), 10.0)
+
+# Puste płótna oparte o prawą ścianę (Sketchfab, SM5 by Heledahn, CC BY 4.0). None = płótna z kodu.
+# Każde: (z środka, skręt przodu), odchylenie od pionu, skala, True = pionowe (model jest
+# poziomy, 1,30 x 0,88 m), odstęp górnej krawędzi od ściany (m).
+SPARE_CANVAS_MODEL = 'models/blank_canvas.glb'
+# Bambus w koszyku (Sketchfab, Snowism, CC BY 4.0; w pliku gałązki przyciemnione, szare kwadraty
+# ukryte). Stoi w przednim lewym rogu, przy ścianie z oknem. None = bez rośliny.
+PLANT_MODEL = 'models/bamboo.glb'
+PLANT_POS = (-2.55, 2.70)               # x, z
+PLANT_H = 1.75                           # wysokość (m)
+PLANT_YAW = 30.0
+
+SPARE_CANVASES = (((2.45, -.10), 12.0, .85, True, 0.0),     # duże, pionowe, oparte o ścianę
+                  ((2.28, .12), 14.0, .85, False, .12))     # tej samej wielkości, poziome, przed nim, oparte o nie
+
+# Stół kreślarski (Sketchfab, Hivebody Design LCC, CC BY 4.0). W pliku dodano współrzędne UV
+# i drewno z wycinka tekstury stołka (oryginał był biały, bez tekstur), blat podniesiony do 35° na dwóch
+# podpórkach (tools/wood_drafting_table.py). None = stół z kodu.
+DRAWING_TABLE_MODEL = 'models/drafting_table.glb'
+DRAWING_TABLE_SCALE = .0254 * .90       # plik w calach; 90% – blat ok. 100 × 68 cm
+DRAWING_TOP = (.0135, 1.0068, 35.0)     # zmierzone przy skali 1:1: przesunięcie środka blatu od środka
+                                        # bryły (m, w stronę widza), wysokość środka (m), nachylenie (°)
+DRAWING_TABLE_PATH = os.path.join(HERE, DRAWING_TABLE_MODEL) if DRAWING_TABLE_MODEL else None
+if DRAWING_TABLE_PATH and (vizfx is None or not os.path.exists(DRAWING_TABLE_PATH)):
+    print('STÓŁ: brak vizfx albo pliku %s – stół z kodu' % DRAWING_TABLE_PATH)
+    DRAWING_TABLE_PATH = None
+if DRAWING_TABLE_PATH:
+    BOARD_POSE = ((-1.10, DRAWING_TOP[1] * DRAWING_TABLE_SCALE / .0254, .30), 90.0 - DRAWING_TOP[2])
+else:
+    BOARD_POSE = ((-1.10, .93, .30), 50.0)
+
+# Stanowiska wokół siedzącej osoby (patrzy w +z): sztaluga na wprost, po jej bokach
+# stołek z paletą (lewo) i stolik ze słoikiem (prawo); stół kreślarski po lewej stronie osoby.
+PALETTE_POS = (-.78, .665, 1.55)          # stołek z paletą tuż po lewej od sztalugi
+# Barwy zmieszane na palecie – tymi samymi pędzel maluje potem na płótnie.
+MIX_ORANGE = (.93, .56, .27)             # ochra + czerwień + biel: słońce i jego odbicie
+MIX_VIOLET = (.47, .34, .56)             # błękit + czerwień + biel: wzgórza i obłoki
+WASH_TINT = (.62, .52, .54)              # woda po płukaniu pędzla: obie barwy rozmyte w wodzie
+WASH_MAX = .55                           # najmocniejsze zmętnienie wody (0..1)
+PILE_ORANGE, PILE_VIOLET = (-.055, -.025), (.065, -.035)   # kupki farby na palecie (jej współrzędne, m)
+JAR_POS = (.82, .725, 1.50)              # stolik ze słoikiem tuż po prawej od sztalugi
+
+# Stolik pod słoikiem (Sketchfab, Photoant77, CC BY 4.0; drewno przyciemnione w pliku).
+# None = stolik z kodu. Blat ląduje na wysokości dna słoika.
+SIDE_TABLE_MODEL = 'models/side_table.glb'
+SIDE_TABLE_YAW = 20.0                    # obrót stolika (stopnie)
+
+# Stołek pod paletą (Sketchfab, MaX3Dd, CC BY 4.0). None = stołek z kodu.
+STOOL_MODEL = 'models/stool.glb'
+STOOL_SEAT = .615                        # wysokość siedziska (m) – na nim stoi podpórka palety
+STOOL_YAW = 25.0                         # obrót stołka (stopnie)
 
 # Światło – wartości liniowe (przed mapowaniem tonów)
 LAMP_POS = (.72, 2.02, 1.05)
@@ -115,19 +206,53 @@ LAMP_COLOR = (3.3, 2.15, 1.10)            # ciepła żarówka nad sztalugą
 LAMP_FALLOFF = 1.15
 LAMP_RADIUS = .07                        # wielkość źródła światła: szerokość półcienia (m)
 SHADE_GLOW = .10                         # część światła, którą przepuszcza klosz
+LAMP_CONE = (.04, .36)                   # klosz: światło pełne tylko w dół (próg składowej pionowej)
+# Lampion z pliku zamiast klosza z kodu (Sketchfab, Abel Gamero, CC BY 4.0). None = klosz z kodu.
+LAMP_MODEL = 'models/paper_lantern.glb'
+LANTERN_H = .42                          # wysokość lampionu (m); żarówka w jego środku
+if LAMP_MODEL:
+    # papier rozprasza światło na boki i w górę, nie tylko w dół jak klosz
+    SHADE_GLOW = .22
+    LAMP_CONE = (-.55, .45)
+    # lampion wisi trochę za uczestnikiem, z prawej: światło pada na płótno zza ramienia.
+    # Jest dalej od płótna niż dawny klosz, więc światło słabnie wolniej z odległością.
+    LAMP_POS = (.45, 2.05, -.40)
+    LAMP_FALLOFF = .45
 # Światło odbite (pierwsze odbicie): położenie zastępczego źródła i barwa względem lampy
-BOUNCE = (((.72, -.35, 1.05), (.115, .062, .030)),     # jasna plama na podłodze pod lampą
+BOUNCE = (((LAMP_POS[0], -.35, LAMP_POS[2]), (.115, .062, .030)),     # jasna plama na podłodze pod lampą
           ((.25, 1.10, 3.55), (.050, .040, .030)))     # ściana i płótno za sztalugą
 SKY_AMBIENT = (.030, .030, .040)         # rozproszone światło z góry
 GROUND_AMBIENT = (.028, .020, .014)      # odbite od podłogi
+# Tablica z napisami: przed sztalugą i nad płótnem, żeby nic nie zasłaniało słów
+TEXT_Z = 1.60                            # odległość od uczestnika (m)
+TEXT_SCALE = .525                        # wielkość tablicy i liter (bliżej = mniejsze, wyglądają tak samo)
+TEXT_Y = 1.885                           # wysokość środka tablicy (m); górna krawędź płótna: ok. 1,68
+
 # Kierunek do księżyca. Dobrany tak, żeby z miejsca uczestnika było go widać
 # w lewej górnej szybie; jego światło pada na szkicownik i paletę.
-MOON_DIR = (-1.0, .33, .64)
+MOON_DIR = (-1.0, .24, .68) if ROOM_MODEL else (-1.0, .33, .64)
 MOON_COLOR = (.34, .44, .66)
 MOON_SIZE = 1.5                          # średnica tarczy w stopniach (prawdziwa: 0,5)
 OUTSIDE_GROUND = -3.2                    # poziom ziemi za oknem (pracownia jest na piętrze)
 OUTSIDE_GAIN = 1.5                       # jasność widoku za oknem
 TREE_CROWN = (8.45, 2.2)                  # środek korony drzewa za oknem (z, y)
+# Widok za oknem ze zdjęcia 360° (Poly Haven, Greg Zaal, CC0). None = widok rysowany w shaderze.
+# preller_drive_painted.jpg = zdjęcie przemalowane raz przez tools/paint_panorama.py
+PANORAMA = 'textures/preller_drive_painted.jpg'
+PANO_YAW = 0.0                           # obrót zdjęcia wokół pionu (stopnie)
+PANO_GAIN = .20                          # jasność zdjęcia (to długa ekspozycja: z 1.0 wygląda jak dzień)
+# Zdjęcie jak namalowane: filtr Kuwahary (plamy farby), mniej odcieni, ślady pędzla.
+PAINT = False                            # True: maluj na żywo (podgląd ustawień przed tools/paint_panorama.py;
+                                         # wtedy PANORAMA = 'textures/preller_drive.jpg'), kosztowne w VR
+PAINT_RADIUS = 4                         # wielkość plamy farby (liczba próbek w każdą stronę)
+PAINT_STEP = 3.0                         # odstęp próbek w pikselach zdjęcia
+PAINT_BANDS = 6.0                        # liczba poziomów jasności
+PAINT_STROKES = .12                      # siła śladów pędzla
+PANO_SAT = .70                           # nasycenie barw zdjęcia w cieniach (nocą oko widzi mniej kolorów)
+PANO_PATH = os.path.join(HERE, PANORAMA) if PANORAMA else None
+if PANO_PATH and not os.path.exists(PANO_PATH):
+    print('OKNO: brak pliku %s – widok rysowany w shaderze' % PANO_PATH)
+    PANO_PATH = None
 WORK_IDLE, WORK_REST, WORK_ON = .26, .08, 1.15   # światło miejsca: ekran startowy / inne gra / to gra
 HALO = .9                                # siła poświaty wokół żarówki
 
@@ -289,8 +414,24 @@ def hermite(p0, m0, p1, m1, t):
     return tuple(h00 * p0[i] + h10 * m0[i] + h01 * p1[i] + h11 * m1[i] for i in range(3))
 
 
+def _hash(i, seed):
+    x = math.sin(i * 127.1 + seed * 311.7) * 43758.5453
+    return (x - math.floor(x)) * 2.0 - 1.0
+
+
+def wander(t, seed):
+    """Gładki szum (-1..1): spokojny, niepowtarzalny ruch dłoni zamiast sumy sinusów."""
+    def octave(t, s):
+        i = math.floor(t)
+        f = t - i
+        f = f * f * (3.0 - 2.0 * f)
+        a = _hash(i, s)
+        return a + (_hash(i + 1, s) - a) * f
+    return (octave(t, seed) + .45 * octave(t * 2.3 + 5.1, seed + 7.0)) / 1.45
+
+
 def smooth_path(pts, sub=3):
-    """Zagęść łamaną (punkty 2D) krzywą Catmulla-Roma: gładkie pociągnięcia."""
+    """Zagęść łamaną (punkty 2D albo 3D) krzywą Catmulla-Roma: gładkie pociągnięcia."""
     if len(pts) < 3:
         return list(pts)
     out, n = [], len(pts)
@@ -302,7 +443,7 @@ def smooth_path(pts, sub=3):
             out.append(tuple(.5 * (2 * p1[j] + (p2[j] - p0[j]) * t
                                    + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2
                                    + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t3)
-                             for j in range(2)))
+                             for j in range(len(p1))))
     out.append(tuple(pts[-1]))
     return out
 
@@ -534,82 +675,9 @@ void main()
 }
 """
 
-COMMON_FRAG = """
-uniform mat4 osg_ViewMatrixInverse;
-uniform float osg_FrameTime;
-uniform vec3 lampPos;
-uniform vec3 lampColor;
-uniform vec3 skyColor;
-uniform vec3 groundColor;
-uniform vec3 moonDir;
-uniform vec3 moonColor;
-uniform vec4 glow;           // światło robocze czterech miejsc
-uniform float exposure;
-uniform vec3 toolA0;         // narzędzia jako kapsuły (czubek, koniec trzonka) – do cieni
-uniform vec3 toolB0;
-uniform vec3 toolA1;
-uniform vec3 toolB1;
-uniform vec3 toolA2;
-uniform vec3 toolB2;
-uniform vec3 toolA3;
-uniform vec3 toolB3;
-varying vec3 vWorldPos;
-varying vec3 vWorldNormal;
-varying vec3 vObjPos;
-varying vec2 vUV;
-
-const vec3 FLIP = vec3(1.0, 1.0, -1.0);
-const vec3 WL0 = vec3(@WL0@);
-const vec3 WL1 = vec3(@WL1@);
-const vec3 WL2 = vec3(@WL2@);
-const vec3 WL3 = vec3(@WL3@);
-const vec3 WORK = vec3(1.0, 0.80, 0.56);
-const vec3 ROOM_LO = vec3(@ROOM_LO@);
-const vec3 ROOM_HI = vec3(@ROOM_HI@);
-const vec3 WIN_C = vec3(@WIN_C@);
-const vec3 BOUNCE_P0 = vec3(@BP0@);
-const vec3 BOUNCE_C0 = vec3(@BC0@);
-const vec3 BOUNCE_P1 = vec3(@BP1@);
-const vec3 BOUNCE_C1 = vec3(@BC1@);
-
-float gLampVis;              // ile światła lampy dociera do punktu (ustawia lighting())
-
-float hash(vec2 p)
-{
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float vnoise(vec2 p)
-{
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-
-float fbm(vec2 p)
-{
-    float a = 0.5;
-    float s = 0.0;
-    for (int i = 0; i < 4; i++) {
-        s += a * vnoise(p);
-        p = p * 2.03 + 17.0;
-        a *= 0.5;
-    }
-    return s;
-}
-
-vec3 toLinear(vec3 c)
-{
-    return pow(c, vec3(2.2));
-}
-
-vec3 camPos()
-{
-    return (osg_ViewMatrixInverse * vec4(0.0, 0.0, 0.0, 1.0)).xyz * FLIP;
-}
-
+# Cienie, przyciemnienie w zakamarkach i stożek lampy: wspólne dla shaderów z kodu
+# (COMMON_FRAG) i dla modeli z plików (ROOM_EFFECT), żeby światło było wszędzie to samo.
+SHADOW_FUNCS = """
 // ---- Cienie analityczne. P – cieniowany punkt, D – wektor od P do światła,
 // R – promień źródła światła (im większy i im dalej przesłona, tym szerszy półcień).
 // Wynik: 1 = pełne światło, 0 = pełny cień.
@@ -685,11 +753,102 @@ float contactAO(vec3 P, vec3 N)
 // Narożniki pokoju: ściana, podłoga i sufit zasłaniają sobie nawzajem światło rozproszone.
 float roomAO(vec3 P, vec3 N)
 {
-    vec3 d = max(min(P - ROOM_LO, ROOM_HI - P), vec3(0.0));
+    vec3 d = max(min(P - vec3(@ROOM_LO@), vec3(@ROOM_HI@) - P), vec3(0.0));
     vec3 o = (vec3(1.0) - abs(N)) * exp(-d * 6.0);
     return 1.0 - 0.42 * min(o.x + o.y + o.z, 1.0);
 }
 
+// Klosz przepuszcza pełne światło tylko w dół; `down` = składowa pionowa
+// kierunku od punktu do żarówki.
+float lampCone(float down)
+{
+    return smoothstep(@CONE0@, @CONE1@, down);
+}
+
+vec3 softLight(vec3 P, vec3 N, vec3 pos, vec3 col, float fall)
+{
+    vec3 L = pos - P;
+    float d2 = dot(L, L);
+    L *= inversesqrt(d2);
+    return col * (dot(N, L) * 0.5 + 0.5) / (1.0 + fall * d2);
+}
+"""
+
+COMMON_FRAG = """
+uniform mat4 osg_ViewMatrixInverse;
+uniform float osg_FrameTime;
+uniform vec3 lampPos;
+uniform vec3 lampColor;
+uniform vec3 skyColor;
+uniform vec3 groundColor;
+uniform vec3 moonDir;
+uniform vec3 moonColor;
+uniform vec4 glow;           // światło robocze czterech miejsc
+uniform float exposure;
+uniform vec3 toolA0;         // narzędzia jako kapsuły (czubek, koniec trzonka) – do cieni
+uniform vec3 toolB0;
+uniform vec3 toolA1;
+uniform vec3 toolB1;
+uniform vec3 toolA2;
+uniform vec3 toolB2;
+uniform vec3 toolA3;
+uniform vec3 toolB3;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec3 vObjPos;
+varying vec2 vUV;
+
+const vec3 FLIP = vec3(1.0, 1.0, -1.0);
+const vec3 WL0 = vec3(@WL0@);
+const vec3 WL1 = vec3(@WL1@);
+const vec3 WL2 = vec3(@WL2@);
+const vec3 WL3 = vec3(@WL3@);
+const vec3 WORK = vec3(1.0, 0.80, 0.56);
+const vec3 WIN_C = vec3(@WIN_C@);
+const vec3 BOUNCE_P0 = vec3(@BP0@);
+const vec3 BOUNCE_C0 = vec3(@BC0@);
+const vec3 BOUNCE_P1 = vec3(@BP1@);
+const vec3 BOUNCE_C1 = vec3(@BC1@);
+
+float gLampVis;              // ile światła lampy dociera do punktu (ustawia lighting())
+
+float hash(vec2 p)
+{
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float vnoise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float fbm(vec2 p)
+{
+    float a = 0.5;
+    float s = 0.0;
+    for (int i = 0; i < 4; i++) {
+        s += a * vnoise(p);
+        p = p * 2.03 + 17.0;
+        a *= 0.5;
+    }
+    return s;
+}
+
+vec3 toLinear(vec3 c)
+{
+    return pow(c, vec3(2.2));
+}
+
+vec3 camPos()
+{
+    return (osg_ViewMatrixInverse * vec4(0.0, 0.0, 0.0, 1.0)).xyz * FLIP;
+}
+
+@SHADOW_FUNCS@
 // Czy promień z punktu P w kierunku dir przechodzi przez okno w lewej ścianie
 // (ze szprosami)? e0, e1 – miękkość krawędzi (stała i rosnąca z odległością).
 float windowMask(vec3 P, vec3 dir, float e0, float e1)
@@ -701,24 +860,8 @@ float windowMask(vec3 P, vec3 dir, float e0, float e1)
     float e = e0 + e1 * t;
     float inside = smoothstep(@WZ0@ - e, @WZ0@ + e, h.z) * (1.0 - smoothstep(@WZ1@ - e, @WZ1@ + e, h.z))
                  * smoothstep(@WY0@ - e, @WY0@ + e, h.y) * (1.0 - smoothstep(@WY1@ - e, @WY1@ + e, h.y));
-    float bars = smoothstep(0.015, 0.015 + e, abs(h.z - @WZC@))
-               * smoothstep(0.015, 0.015 + e, abs(h.y - @WYC@));
+@WIN_BARS@
     return inside * bars;
-}
-
-// Klosz przepuszcza pełne światło tylko w dół; `down` = składowa pionowa
-// kierunku od punktu do żarówki.
-float lampCone(float down)
-{
-    return smoothstep(0.04, 0.36, down);
-}
-
-vec3 softLight(vec3 P, vec3 N, vec3 pos, vec3 col, float fall)
-{
-    vec3 L = pos - P;
-    float d2 = dot(L, L);
-    L *= inversesqrt(d2);
-    return col * (dot(N, L) * 0.5 + 0.5) / (1.0 + fall * d2);
 }
 
 vec3 pointLight(vec3 P, vec3 N, vec3 pos, vec3 col, float fall)
@@ -783,6 +926,84 @@ vec3 tonemap(vec3 c)
     c = pow(c, vec3(0.4545));
     // drobny szum: ciemne przejścia tonalne nie układają się w pasy
     return c + (hash(gl_FragCoord.xy) - 0.5) / 255.0;
+}
+"""
+
+# Lampa dla modeli z plików (vizfx). Mapa cieni Vizarda nie działa dla tak szerokiego
+# reflektora, więc modele dostają tę samą lampę, cienie i mapowanie tonów co obiekty
+# z kodu. Mnożnik PI: vizfx dzieli światło rozproszone przez PI.
+ROOM_EFFECT = """
+Effect "StudioLamp" {
+
+    Type StudioLamp
+
+    Float studioLamp { value 1 1 1 }
+    Float toolA0 { value 0 -9 0 }
+    Float toolB0 { value 0 -9 0.01 }
+    Float toolA1 { value 0 -9 0 }
+    Float toolB1 { value 0 -9 0.01 }
+    Float toolA2 { value 0 -9 0 }
+    Float toolB2 { value 0 -9 0.01 }
+    Float toolA3 { value 0 -9 0 }
+    Float toolB3 { value 0 -9 0.01 }
+
+    Shader {
+
+        RequireMode Lighting
+
+        BEGIN VertexHeader
+        varying vec3 studioLampDir;
+        varying vec3 studioNormal;
+        varying vec3 studioView;
+        END
+
+        BEGIN PostTransform
+        vec3 toLamp = vec3(@LAMP_POS@) * vec3(1.0, 1.0, -1.0) - (viz_ViewMatrixInverse * eyeVertex).xyz;
+        studioLampDir = (vec4(toLamp, 0.0) * viz_ViewMatrixInverse).xyz;
+        vizfx_LightingSpace(studioLampDir);
+        studioNormal = (viz_ViewMatrixInverse * vec4(eyeNormal, 0.0)).xyz * vec3(1.0, 1.0, -1.0);
+        studioView = (viz_ViewMatrixInverse * vec4(-eyeVertex.xyz, 0.0)).xyz * vec3(1.0, 1.0, -1.0);
+        END
+
+        BEGIN FragmentHeader
+        varying vec3 studioLampDir;
+        varying vec3 studioNormal;
+        varying vec3 studioView;
+@SHADOW_FUNCS@
+        END
+
+        BEGIN Lighting
+        vec3 P = vizfx_WorldPos * vec3(1.0, 1.0, -1.0);
+        vec3 N = normalize(studioNormal);
+        if (dot(N, studioView) < 0.0) N = -N;
+        vec3 L = vec3(@LAMP_POS@) - P;
+        float d2 = dot(L, L);
+        vec3 Ln = L * inversesqrt(d2);
+        float att = 3.14159 / (1.0 + @LAMP_FALL@ * d2);
+        float cone = lampCone(Ln.y);
+        float ao = roomAO(P, N) * contactAO(P, N);
+        light.direction = normalize(studioLampDir);
+        light.color = studioLamp;
+        light.attenuation = att * cone;
+        if (dot(light.direction, m.normal) > 0.0 && cone > 0.002) light.attenuation *= occluders(P, L, @LAMP_R@);
+        vizfx_AddLight(light);
+        // światło rozproszone: poświata lampionu, odbicia od podłogi i ściany, niebo
+        vec3 ind = mix(vec3(@GROUND_C@), vec3(@SKY_C@), N.y * 0.5 + 0.5);
+        ind += studioLamp * vec3(1.0, 0.56, 0.27) * @SHADE_T@ * (att / 3.14159)
+             * (dot(N, Ln) * 0.5 + 0.5) * (1.0 - 0.6 * cone);
+        ind += softLight(P, N, vec3(@BP0@), studioLamp * vec3(@BC0@), 0.9);
+        ind += softLight(P, N, vec3(@BP1@), studioLamp * vec3(@BC1@), 0.9);
+        #ifdef VIZFX_LIGHTING_MODEL_PBR
+        g.diffuse += g.pbrDiffuseColor * ind * ao;
+        #else
+        g.diffuse += ind * ao;
+        #endif
+        END
+
+        BEGIN FinalColor
+        gl_FragColor.rgb = vec3(1.0) - exp(-gl_FragColor.rgb * @EXPOSURE@);
+        END
+    }
 }
 """
 
@@ -975,6 +1196,94 @@ vec3 outside(vec3 ro, vec3 rd)
 }
 """
 
+# Widok za oknem ze zdjęcia: panorama równoprostokątna (equirectangular)
+# i tarcza księżyca na wierzchu (zgodna z kierunkiem światła księżyca).
+# Filtr "malarski" dla zdjęcia (sampler `pano`). Ten sam kod uruchamia
+# tools/paint_panorama.py, który raz zapisuje przemalowane zdjęcie do pliku –
+# wtedy w doświadczeniu (PAINT = False) okno tylko odczytuje gotowy obraz.
+PAINT_FRAG = """
+uniform sampler2D pano;
+
+// Filtr Kuwahary: średnia z tego z czterech sąsiednich kwadratów, który ma
+// najmniej zróżnicowane barwy – krawędzie zostają, drobne szczegóły zlewają
+// się w płaskie plamy jak pociągnięcia pędzla.
+vec3 paintSample(vec2 uv)
+{
+    vec2 px = vec2(1.0 / 8192.0, 1.0 / 4096.0) * @PAINT_STEP@;
+    vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0);
+    vec3 s0 = vec3(0.0), s1 = vec3(0.0), s2 = vec3(0.0), s3 = vec3(0.0);
+    vec3 c;
+    for (int j = 0; j <= @PAINT_R@; j++) {
+        for (int i = 0; i <= @PAINT_R@; i++) {
+            vec2 o = vec2(float(i), float(j)) * px;
+            c = texture2D(pano, uv + vec2(-o.x, -o.y), 1.5).rgb; m0 += c; s0 += c * c;
+            c = texture2D(pano, uv + vec2( o.x, -o.y), 1.5).rgb; m1 += c; s1 += c * c;
+            c = texture2D(pano, uv + vec2(-o.x,  o.y), 1.5).rgb; m2 += c; s2 += c * c;
+            c = texture2D(pano, uv + vec2( o.x,  o.y), 1.5).rgb; m3 += c; s3 += c * c;
+        }
+    }
+    float n = float((@PAINT_R@ + 1) * (@PAINT_R@ + 1));
+    m0 /= n; m1 /= n; m2 /= n; m3 /= n;
+    vec3 w = vec3(1.0);
+    float v0 = dot(s0 / n - m0 * m0, w), v1 = dot(s1 / n - m1 * m1, w);
+    float v2 = dot(s2 / n - m2 * m2, w), v3 = dot(s3 / n - m3 * m3, w);
+    vec3 best = m0; float vb = v0;
+    if (v1 < vb) { best = m1; vb = v1; }
+    if (v2 < vb) { best = m2; vb = v2; }
+    if (v3 < vb) { best = m3; }
+    return best;
+}
+
+vec3 paintPano(vec2 uv)
+{
+    vec3 col = paintSample(uv);
+    // mniej odcieni: jasność w kilku miękkich progach, barwa zostaje
+    float l = max(dot(col, vec3(0.299, 0.587, 0.114)), 1e-4);
+    float b = l * @PAINT_BANDS@;
+    float q = (floor(b) + smoothstep(0.2, 0.8, fract(b))) / @PAINT_BANDS@;
+    col *= q / l;
+    // ślady pędzla: krótkie, ukośne smugi i lekki splot płótna
+    vec2 g = uv * vec2(8192.0, 4096.0);
+    // kierunek pociągnięć zmienia się płynnie z miejsca na miejsce
+    float a = 6.2832 * vnoise(g * 0.004 + 3.0);
+    vec2 sd = vec2(g.x * cos(a) + g.y * sin(a), -g.x * sin(a) + g.y * cos(a));
+    float stroke = vnoise(sd * vec2(0.035, 0.11)) - 0.5;
+    stroke += 0.5 * (vnoise(sd * vec2(0.08, 0.25) + 13.0) - 0.5);
+    float weave = 0.5 * (sin(g.x * 1.3) * sin(g.y * 1.3)) * 0.04;
+    return col * (1.0 + @PAINT_STROKES@ * stroke + weave);
+}
+"""
+
+PANO_FRAG = """
+vec3 outside(vec3 ro, vec3 rd)
+{
+    rd = normalize(vec3(min(rd.x, -0.02), rd.y, rd.z));
+    float u = atan(rd.z, -rd.x) * 0.159155 + @PANO_U@;
+    float v = 0.5 + asin(clamp(rd.y, -1.0, 1.0)) * 0.318310;
+    vec3 col = toLinear(@PANO_READ@);
+    // noc: ciemniej, cienie mniej nasycone i chłodniejsze; jasne światła zachowują barwę
+    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float keep = mix(@PANO_SAT@, 1.0, smoothstep(0.35, 0.9, lum));
+    float sky = smoothstep(0.04, 0.12, lum) * smoothstep(0.0, 0.08, rd.y);   // księżyc tylko na tle nieba, nie przed drzewem
+    col = mix(vec3(lum) * vec3(0.80, 0.90, 1.15), col, keep) * @PANO_GAIN@;
+    float mdot = dot(rd, moonDir);
+    vec3 m1 = normalize(cross(moonDir, vec3(0.0, 1.0, 0.0)));
+    vec3 m2 = cross(m1, moonDir);
+    vec2 q = vec2(dot(rd, m1), dot(rd, m2)) / @MOON_R@;
+    float qr = length(q);
+    if (qr < 1.0 && mdot > 0.0) {
+        vec3 n = vec3(q, sqrt(1.0 - qr * qr));
+        float lit = smoothstep(-0.10, 0.25, dot(n, normalize(vec3(0.50, 0.22, 0.84))));
+        float maria = smoothstep(0.38, 0.62, fbm(q * 2.4 + 7.3));
+        float tx = mix(0.50, 1.0, maria) * (0.90 + 0.10 * vnoise(q * 13.0));
+        col = mix(col, vec3(1.0, 0.95, 0.84) * 1.5 * tx * (0.72 + 0.28 * n.z) * lit, smoothstep(1.0, 0.93, qr) * sky);
+    }
+    float ang = sqrt(max(2.0 * (1.0 - mdot), 0.0));
+    col += vec3(0.80, 0.86, 1.0) * (0.12 * exp(-ang * 30.0) + 0.03 * exp(-ang * 7.0)) * (0.3 + 0.7 * sky);
+    return col;
+}
+"""
+
 SURFACE_FRAG = """
 uniform float matId;         // 0 gładki, 1 deski podłogi, 2 tynk, 3 drewno, 4 płótno/papier, 5 okno, 6 klosz
 uniform vec3 tint;
@@ -1157,7 +1466,7 @@ void main()
         c += lampColor * (0.035 * smoothstep(0.15, 0.45, wave));          // grzbiety fal łapią światło
         float rim = pow(1.0 - max(dot(Nw, V), 0.0), 3.0);
         c += vec3(0.05, 0.06, 0.08) * rim * top;
-        gl_FragColor = vec4(tonemap(c), 0.50 + 0.38 * amt);
+        gl_FragColor = vec4(tonemap(c), 0.50 + 0.22 * amt);
         return;
     }
     float rim = pow(1.0 - max(dot(N, V), 0.0), 2.0);
@@ -1202,6 +1511,27 @@ def _vec(v):
     return '%.4f, %.4f, %.4f' % tuple(v)
 
 
+def paint_keys():
+    """Wartości wstawiane do PAINT_FRAG (wspólne dla sceny i tools/paint_panorama.py)."""
+    return [('@PAINT_R@', '%d' % PAINT_RADIUS), ('@PAINT_STEP@', '%.2f' % PAINT_STEP),
+            ('@PAINT_BANDS@', '%.1f' % PAINT_BANDS), ('@PAINT_STROKES@', '%.3f' % PAINT_STROKES)]
+
+
+def _window_bars():
+    """GLSL: szprosy okna w punkcie h (1 = szyba, 0 = drewno), e = miękkość krawędzi."""
+    w = WINDOW
+    if 'module' not in w:          # jedno okno z krzyżem pośrodku
+        return ('    float bars = smoothstep(0.015, 0.015 + e, abs(h.z - %.3f))\n'
+                '               * smoothstep(0.015, 0.015 + e, abs(h.y - %.3f));'
+                % (.5 * (w['z0'] + w['z1']), .5 * (w['y0'] + w['y1'])))
+    m, b = w['module'], w['bar']
+    lines = ['    float u = mod(h.z - %.3f, %.3f);' % (w['z0'], m),
+             '    float bars = smoothstep(%.3f, %.3f + e, min(u, %.3f - u));' % (w['stile'], w['stile'], m)]
+    lines += ['    bars *= smoothstep(%.3f, %.3f + e, abs(u - %.3f));' % (b, b, a) for a in w['mullions']]
+    lines += ['    bars *= smoothstep(%.3f, %.3f + e, abs(h.y - %.3f));' % (b, b, y) for y in w['rails']]
+    return '\n'.join(lines)
+
+
 class Look(object):
     """Wspólne shadery i uniformy sceny.
 
@@ -1215,6 +1545,7 @@ class Look(object):
         self.casters = []
         self.spheres = []
         self.jar = (0.0, 0.0, 0.0)
+        self.room_effect = None     # lampa dla modeli z plików (vizfx)
         # Wszystkie cieniowane obiekty są dziećmi jednego węzła – wspólne
         # uniformy ustawiamy tylko raz, na nim.
         self.root = viz.addGroup()
@@ -1267,11 +1598,15 @@ class Look(object):
             radii = (.0060, .0035, .0060, .0080)       # pędzel, ołówek, pędzel w słoiku, szpachelka
             casters += ['    lit *= capShadow(P, D, toolA%d, toolB%d, %.4f, R);' % (i, i, r)
                         for i, r in enumerate(radii)]
-        keys = [('@WL%d@' % i, _vec(p)) for i, p in enumerate(self.work_lights)]
-        keys += [('@OCCLUDERS@', '\n'.join(casters)),
+        keys = [('@SHADOW_FUNCS@', SHADOW_FUNCS)]
+        keys += [('@WL%d@' % i, _vec(p)) for i, p in enumerate(self.work_lights)]
+        keys += [('@LAMP_POS@', _vec(LAMP_POS)), ('@EXPOSURE@', '%.3f' % EXPOSURE),
+                 ('@SKY_C@', _vec(SKY_AMBIENT)), ('@GROUND_C@', _vec(GROUND_AMBIENT)),
+                 ('@OCCLUDERS@', '\n'.join(casters)),
                  ('@SPHERES@', '\n'.join(self.spheres if SHADOWS else [])),
                  ('@LAMP_FALL@', '%.3f' % LAMP_FALLOFF), ('@LAMP_Y@', '%.3f' % LAMP_POS[1]),
                  ('@LAMP_R@', '%.3f' % LAMP_RADIUS), ('@SHADE_T@', '%.3f' % SHADE_GLOW),
+                 ('@CONE0@', '%.3f' % LAMP_CONE[0]), ('@CONE1@', '%.3f' % LAMP_CONE[1]),
                  ('@BP0@', _vec(BOUNCE[0][0])), ('@BC0@', _vec(BOUNCE[0][1])),
                  ('@BP1@', _vec(BOUNCE[1][0])), ('@BC1@', _vec(BOUNCE[1][1])),
                  ('@ROOM_LO@', _vec((-ROOM_X, 0.0, ROOM_Z0))),
@@ -1280,11 +1615,14 @@ class Look(object):
                  ('@WIN_X@', '%.3f' % -ROOM_X),
                  ('@WZ0@', '%.3f' % w['z0']), ('@WZ1@', '%.3f' % w['z1']),
                  ('@WY0@', '%.3f' % w['y0']), ('@WY1@', '%.3f' % w['y1']),
-                 ('@WZC@', '%.3f' % (.5 * (w['z0'] + w['z1']))),
-                 ('@WYC@', '%.3f' % (.5 * (w['y0'] + w['y1']))),
+                 ('@WIN_BARS@', _window_bars()),
                  ('@GROUND@', '%.3f' % OUTSIDE_GROUND), ('@MOON_R@', '%.5f' % math.radians(MOON_SIZE * .5)),
                  ('@TREE@', '%.3f, %.3f' % TREE_CROWN), ('@OUT_GAIN@', '%.3f' % OUTSIDE_GAIN),
-                 ('@JAR@', _vec(self.jar))]
+                 ('@JAR@', _vec(self.jar)),
+                 ('@PANO_U@', '%.4f' % (.5 + PANO_YAW / 360.0)), ('@PANO_GAIN@', '%.3f' % PANO_GAIN),
+                 ('@PANO_SAT@', '%.3f' % PANO_SAT),
+                 ('@PANO_READ@', 'paintPano(vec2(u, v))' if PAINT else 'texture2D(pano, vec2(u, v)).rgb'),
+                 ] + paint_keys()
 
         def src(code):
             for key, value in keys:
@@ -1292,8 +1630,12 @@ class Look(object):
             return code
 
         common = src(COMMON_FRAG)
+        view = src(OUTSIDE_FRAG)
+        if PANO_PATH:
+            view = (view.replace('vec3 outside(vec3 ro, vec3 rd)', 'vec3 outsideDrawn(vec3 ro, vec3 rd)')
+                    + src(PAINT_FRAG) + src(PANO_FRAG))
         self.shaders = dict(
-            surface=viz.addShader(vert=WORLD_VERT, frag=common + src(OUTSIDE_FRAG) + src(SURFACE_FRAG)),
+            surface=viz.addShader(vert=WORLD_VERT, frag=common + view + src(SURFACE_FRAG)),
             stroke=viz.addShader(vert=WORLD_VERT, frag=common + STROKE_FRAG),
             glass=viz.addShader(vert=WORLD_VERT, frag=common + src(GLASS_FRAG)),
             dust=viz.addShader(vert=DUST_VERT, frag=common + DUST_FRAG),
@@ -1301,6 +1643,16 @@ class Look(object):
         for node, shader in self.pending:
             node.apply(self.shaders[shader])
         self.pending = []
+        if vizfx is not None:
+            self.room_effect = viz.addEffect(src(ROOM_EFFECT))
+            vizfx.getComposer().addEffect(self.room_effect)
+            self.set_lamp(1.0)
+
+    def set_lamp(self, k):
+        """Jasność lampy (1 = zwykła) dla obiektów z kodu i modeli z plików."""
+        self.lamp_color.set([c * k for c in LAMP_COLOR])
+        if self.room_effect:
+            self.room_effect.setProperty('studioLamp', [c * k * ROOM_LAMP for c in LAMP_COLOR])
 
     def apply(self, node, shader='surface', parent=None, **params):
         """Nadaj węzłowi materiał z parametrami (uniformy float / vec3)."""
@@ -1315,6 +1667,16 @@ class Look(object):
 
     def solid(self, shape, tint, mat=0.0, parent=None, **params):
         return self.apply(shape.node(), 'surface', parent, tint=tint, matId=float(mat), **params)
+
+    def window_view(self, node):
+        """Płaszczyzna widoku za oknem: zdjęcie 360° (jeśli jest) na jednostce tekstury 0."""
+        if PANO_PATH:
+            tex = viz.addTexture(PANO_PATH)
+            tex.wrap(viz.WRAP_S, viz.REPEAT)
+            tex.wrap(viz.WRAP_T, viz.CLAMP_TO_EDGE)
+            node.texture(tex)
+            node.apply(viz.addUniformInt('pano', 0))
+        return node
 
     def blend(self, node, order, additive=False):
         node.enable(viz.BLEND)
@@ -1331,6 +1693,9 @@ class Look(object):
         a, b = self.tools[index]
         a.set(list(tip))
         b.set(list(end))
+        if self.room_effect:
+            self.room_effect.setProperty('toolA%d' % index, list(tip))
+            self.room_effect.setProperty('toolB%d' % index, list(end))
 
 
 # ---------------------------------------------------------------------------
@@ -1666,17 +2031,20 @@ def _mix(a, b, w):
 
 
 def painting_strokes(rng):
-    """Obraz na płótnie: świt nad wodą. Zwraca (pociągnięcia, liczba głównych)."""
-    S = []
+    """Obraz na płótnie: świt nad wodą. Niebo, woda i ciemny brzeg są już podmalowane;
+    pędzel dodaje to, co mieszała szpachelka: pomarańcz (słońce, jego odbicie) i fiolet
+    (wzgórza, obłoki) – krótkimi pociągnięciami, po jednym na każdy dźwięk pędzla
+    (w nagraniu ok. 0,4 s). Zwraca (podmalówka, pociągnięcia, liczba głównych)."""
+    B = []
 
-    def band(v, color, width, color2=None, x0=-.36, x1=.36, amp=.008, n=28):
+    def band(v, color, width, x0=-.36, x1=.36, amp=.008, n=28):
         ph, k = rng.uniform(0, 6.28), rng.uniform(4.0, 8.0)
         pts = [(x0 + (x1 - x0) * i / (n - 1.0),
                 v + amp * math.sin(ph + k * i / (n - 1.0)) + rng.uniform(-.002, .002))
                for i in range(n)]
-        if len(S) % 2:
-            pts.reverse()                       # pędzel wraca: raz w prawo, raz w lewo
-        S.append((pts, width, color, color2 or _mix(color, (0, 0, 0), .25)))
+        if len(B) % 2:
+            pts.reverse()
+        B.append((pts, width, color, _mix(color, (0, 0, 0), .25)))
 
     sky = [(.14, .17, .38), (.30, .25, .50), (.57, .34, .51), (.85, .48, .43),
            (.96, .68, .41), (.99, .83, .55)]
@@ -1685,56 +2053,76 @@ def painting_strokes(rng):
     water = [(.92, .66, .45), (.62, .44, .51), (.34, .33, .52), (.18, .24, .42), (.10, .16, .31)]
     for i, color in enumerate(water):
         band(-.045 - .079 * i, color, .102)
-    # słońce: spirala od środka
-    cx, cy = .13, .105
-    sun = [(cx + .052 * (i / 39.0) * math.cos(i * .42), cy + .052 * (i / 39.0) * math.sin(i * .42))
-           for i in range(40)]
-    S.append((sun, .028, (1.0, .91, .63), (1.0, .78, .46)))
 
-    # dalekie wzgórza na horyzoncie
-    def far(x):
-        return .030 + .040 * math.sin(x * 5.2 + .8) + .016 * math.sin(x * 13.0)
-
-    for off in (0.0, -.034):
-        pts = [(x, far(x) + off) for x in [-.36 + .72 * i / 31.0 for i in range(32)]]
-        if off:
-            pts.reverse()
-        S.append((pts, .052, (.36, .28, .46), (.27, .22, .40)))
-
-    # bliski, ciemny brzeg z lewej
     def near(x):
         return .015 - (x + .36) * .22 + .020 * math.sin(x * 15.0)
 
     for j, (off, x1) in enumerate(((0.0, .14), (-.040, .03), (-.080, -.10))):
         pts = [(x, near(x) + off) for x in [-.36 + (x1 + .36) * i / 21.0 for i in range(22)]]
-        if j % 2:
-            pts.reverse()
-        S.append((pts, .058, (.09, .17, .21), (.05, .10, .14)))
-    # odbicie słońca w wodzie
-    for j in range(6):
-        half = .030 + .010 * j
-        v = -.035 - .047 * j
-        x = cx + rng.uniform(-.012, .012)
-        S.append(([(x - half, v), (x, v + .003), (x + half, v)], .017,
-                  (1.0, .86, .60), (.98, .72, .46)))
-    # trzciny przy brzegach
-    for j in range(8):
+        B.append((pts, .058, (.09, .17, .21), (.05, .10, .14)))
+    for j in range(8):                          # trzciny przy brzegach
         x = rng.uniform(-.345, -.20) if j < 5 else rng.uniform(.22, .345)
         h, lean = rng.uniform(.15, .29), rng.uniform(-.05, .05)
         pts = [(x + lean * t * t, -.43 + h * t) for t in [i / 7.0 for i in range(8)]]
-        S.append((pts, .010, (.05, .09, .10), (.03, .05, .06)))
+        B.append((pts, .010, (.05, .09, .10), (.03, .05, .06)))
+
+    S = []
+    orange, violet = MIX_ORANGE, MIX_VIOLET
+    deep_orange = _mix(orange, (.85, .30, .18), .35)
+    dark_violet = _mix(violet, (.10, .10, .22), .35)
+
+    # słońce: krążek z czterech krótkich, poziomych pociągnięć (zachodzą na siebie)
+    cx, cy, r = .13, .105, .030
+    for j, y in enumerate((.018, .006, -.006, -.018)):
+        half = math.sqrt(r * r - y * y) + .004
+        pts = [(cx - half + 2 * half * t / 4.0, cy + y) for t in range(5)]
+        if j % 2:
+            pts.reverse()
+        S.append((pts, .018, orange, deep_orange))
+    # odbicie słońca w wodzie: krótkie poziome smugi
+    for j in range(6):
+        half = .030 + .009 * j
+        v = -.035 - .047 * j
+        x = cx + rng.uniform(-.012, .012)
+        pts = [(x - half, v), (x, v + .003), (x + half, v)]
+        if j % 2:
+            pts.reverse()
+        S.append((pts, .017, orange, deep_orange))
+
+    # dalekie wzgórza: pas po pasie, każde pociągnięcie ok. 10 cm
+    def far(x):
+        return .030 + .040 * math.sin(x * 5.2 + .8) + .016 * math.sin(x * 13.0)
+
+    # (kolejne odcinki zachodzą na siebie o 2,5 cm z każdej strony – pas jest ciągły)
+    xs = [-.36 + .72 * i / 7.0 for i in range(8)]
+
+    def hill(i, off=0.0):
+        a, b = max(-.36, xs[i] - .025), min(.36, xs[i + 1] + .025)
+        return [(x, far(x) + off) for x in [a + (b - a) * t / 6.0 for t in range(7)]]
+
+    for i in range(7):
+        S.append((hill(i), .052, violet, dark_violet))
+    # obłoki: po dwa mocno zachodzące na siebie pociągnięcia
+    for v, x0, x1 in ((.33, -.30, -.04), (.27, .06, .32), (.20, -.22, .06)):
+        span = x1 - x0
+        for k, (a, b, dv) in enumerate(((x0, x0 + .62 * span, 0.0), (x0 + .38 * span, x1, .010))):
+            pts = [(a + (b - a) * t / 6.0, v + dv + .006 * math.sin(t * 1.1)) for t in range(7)]
+            if k % 2:
+                pts.reverse()
+            S.append((pts, .030, violet, _mix(violet, (.80, .52, .55), .3)))
     main = len(S)
-    # druga warstwa (tylko gdy uczestnik sam wybierze płótno): obłoki, ptaki, błyski
-    for v, x0, x1 in ((.33, -.30, .02), (.27, .05, .33), (.20, -.22, .10)):
-        band(v, (.80, .52, .55), .034, x0=x0, x1=x1, amp=.006, n=14)
-    for bx, by in ((-.12, .22), (-.05, .25), (.24, .30)):
-        S.append(([(bx - .022, by - .004), (bx - .010, by + .008), (bx, by),
-                   (bx + .010, by + .008), (bx + .022, by - .004)], .006,
-                  (.10, .09, .16), (.08, .07, .12)))
-    for j in range(7):
-        x, v = rng.uniform(-.30, .30), rng.uniform(-.36, -.08)
-        S.append(([(x - .03, v), (x + .03, v + .002)], .008, (.96, .80, .62), (.90, .66, .50)))
-    return S, main
+    # druga warstwa: cień wzgórz, rozświetlone brzegi obłoków, błyski na wodzie
+    for i in range(7):
+        pts = hill(i, -.030)
+        if i % 2:
+            pts.reverse()
+        S.append((pts, .040, dark_violet, violet))
+    for v, x0, x1 in ((.318, -.28, -.10), (.255, .08, .28), (.19, -.20, -.02)):
+        S.append(([(x0 + (x1 - x0) * t / 4.0, v) for t in range(5)], .012, orange, deep_orange))
+    for j in range(6):
+        x, v = rng.uniform(-.25, .30), rng.uniform(-.34, -.08)
+        S.append(([(x - .03, v), (x + .03, v + .002)], .008, _mix(orange, (1, 1, 1), .3), orange))
+    return B, S, main
 
 
 def sketch_strokes(rng):
@@ -1777,32 +2165,39 @@ def sketch_strokes(rng):
             line(seg((ex, ey), (ex + dx / m * .022 + px * k * 1.6, ey + dy / m * .022 + py * k * 1.6), 3),
                  width=.004)
     # cień własny słoika (prawa strona) i cień rzucony na stół
+    # kreskowanie zygzakiem (co druga kreska wraca): ołówek prawie nie odrywa się od papieru
     for i in range(12):
         y = top - .012 - i * .0095
-        line(seg((jx + .020 + rng.uniform(0, .008), y), (jx + half - .004, y - .012), 3),
-             width=.0036, color=light)
+        a, b = (jx + .020 + rng.uniform(0, .008), y), (jx + half - .004, y - .012)
+        line(seg(*((b, a) if i % 2 else (a, b)), n=3), width=.0036, color=light)
     for i in range(14):
         x = jx + half + .006 + i * .0095
-        line(seg((x, -.112), (x + .016, -.128 - rng.uniform(0, .006)), 3),
-             width=.0036, color=light)
+        a, b = (x, -.112), (x + .016, -.128 - rng.uniform(0, .006))
+        line(seg(*((b, a) if i % 2 else (a, b)), n=3), width=.0036, color=light)
     main = len(S)
     # druga warstwa: tło i mocniejszy cień
     for i in range(16):
         x = -.21 + i * .011
-        line(seg((x, .13), (x + .02, .095 - rng.uniform(0, .01)), 3), width=.0036, color=light)
+        a, b = (x, .13), (x + .02, .095 - rng.uniform(0, .01))
+        line(seg(*((b, a) if i % 2 else (a, b)), n=3), width=.0036, color=light)
     for i in range(10):
         y = top - .016 - i * .011
-        line(seg((jx + .030, y), (jx + half - .006, y - .010), 3), width=.004)
+        a, b = (jx + .030, y), (jx + half - .006, y - .010)
+        line(seg(*((b, a) if i % 2 else (a, b)), n=3), width=.004)
     return S, main
 
 
 def palette_strokes(rng):
-    """Mieszanie farby szpachelką: błękit i ochra łączą się w szarą zieleń."""
+    """Mieszanie farby szpachelką – barw, którymi potem maluje pędzel. Pomarańcz: ochra,
+    czerwień i biel; fiolet: błękit, czerwień i biel. Szpachelka nabiera farby z kleksa,
+    kładzie ją na kupkę i rozciera; każde pociągnięcie to jeden krótki dźwięk nagrania.
+    Kupki leżą tam, gdzie pędzel potem macza się w farbie (PILE_ORANGE, PILE_VIOLET)."""
     S = []
-    blue, ochre, white = (.12, .20, .55), (.80, .58, .18), (.94, .93, .88)
-    mixed = (.36, .43, .37)
+    blobs = dict(blue=(-.118, .072), red=(-.060, .092), ochre=(0.0, .098), white=(.060, .092))
+    colors = dict(blue=(.12, .20, .55), red=(.62, .12, .16), ochre=(.80, .58, .18),
+                  white=(.94, .93, .88))
 
-    def curve(a, b, bend, n=12):
+    def curve(a, b, bend, n=8):
         pts = []
         for i in range(n):
             t = i / (n - 1.0)
@@ -1812,40 +2207,74 @@ def palette_strokes(rng):
             pts.append((x - (b[1] - a[1]) / m * k, y + (b[0] - a[0]) / m * k))
         return pts
 
-    S.append((curve((-.115, .070), (-.02, -.02), .02), .034, blue, blue))
-    S.append((curve((.0, .075), (.02, -.03), -.015), .034, ochre, ochre))
-    for i in range(12):
-        w = i / 11.0
-        a = (-.075 + rng.uniform(-.01, .01), -.045 + rng.uniform(-.02, .03))
-        b = (.075 + rng.uniform(-.01, .01), -.035 + rng.uniform(-.02, .03))
-        if i % 2:
-            a, b = b, a
-        S.append((curve(a, b, rng.uniform(-.02, .02)), .036,
-                  _mix(blue if i % 2 else ochre, mixed, .25 + .75 * w),
-                  _mix(ochre if i % 2 else blue, mixed, .15 + .85 * w)))
+    def scoop(name, pile):
+        """Nabranie farby z kleksa (krótko, w stronę kupki) i położenie jej na kupce."""
+        bx, by = blobs[name]
+        d = (pile[0] - bx, pile[1] - by)
+        m = math.hypot(*d)
+        d = (d[0] / m, d[1] / m)
+        c = colors[name]
+        S.append((curve((bx - d[0] * .012, by - d[1] * .012), (bx + d[0] * .010, by + d[1] * .010), .002),
+                  .020, c, c))
+        a = (pile[0] - d[0] * .022 + rng.uniform(-.006, .006), pile[1] - d[1] * .022 + rng.uniform(-.006, .006))
+        S.append((curve(a, (a[0] + d[0] * .030, a[1] + d[1] * .030), .004), .026, c, c))
+
+    def smears(pile, mixed, names, count, start=0.0):
+        """Rozcieranie na kupce: krótkie pociągnięcia w różnych kierunkach; z każdym
+        smugi poszczególnych farb coraz bardziej zlewają się w jedną barwę."""
+        for i in range(count):
+            w = start + (1.0 - start) * (i + 1.0) / count
+            ang = rng.uniform(0, 2 * math.pi)
+            half = rng.uniform(.016, .024)
+            cx, cy = pile[0] + rng.uniform(-.008, .008), pile[1] + rng.uniform(-.006, .006)
+            a = (cx - math.cos(ang) * half, cy - math.sin(ang) * half)
+            b = (cx + math.cos(ang) * half, cy + math.sin(ang) * half)
+            one, two = colors[names[i % len(names)]], colors[names[(i + 1) % len(names)]]
+            S.append((curve(a, b, rng.uniform(-.008, .008)), .030,
+                      _mix(one, mixed, .25 + .75 * w), _mix(two, mixed, .15 + .85 * w)))
+
+    for name in ('ochre', 'red', 'white'):
+        scoop(name, PILE_ORANGE)
+    smears(PILE_ORANGE, MIX_ORANGE, ('ochre', 'red', 'white'), 14)
+    for name in ('blue', 'red', 'white'):
+        scoop(name, PILE_VIOLET)
+    smears(PILE_VIOLET, MIX_VIOLET, ('blue', 'red', 'white'), 14)
     main = len(S)
-    S.append((curve((.115, .068), (.03, -.02), .02), .034, white, white))
-    light = _mix(mixed, white, .45)
-    for i in range(6):
-        a = (-.07 + rng.uniform(-.01, .01), -.04 + rng.uniform(-.02, .02))
-        b = (.08 + rng.uniform(-.01, .01), -.03 + rng.uniform(-.02, .02))
-        if i % 2:
-            a, b = b, a
-        S.append((curve(a, b, rng.uniform(-.02, .02)), .036,
-                  _mix(mixed, light, i / 5.0), _mix(white, light, i / 5.0)))
+    # druga warstwa: obie kupki jeszcze raz przemieszane (farba gotowa, bez nowych smug)
+    for pile, mixed in ((PILE_ORANGE, MIX_ORANGE), (PILE_VIOLET, MIX_VIOLET)):
+        colors['mix'] = mixed
+        smears(pile, mixed, ('mix',), 8, start=1.0)
     return S, main
 
 
 def swirl_strokes(rng):
-    """Ruch pędzla w słoiku: okręgi (niczego nie rysują – woda mętnieje)."""
+    """Płukanie pędzla w słoiku (niczego nie rysuje – woda mętnieje): okręgi przy dnie,
+    przy zmianie kierunku stuknięcie włosiem o ściankę, a na koniec warstwy
+    otarcie pędzla o brzeg słoika. Punkty (x, y, wysokość nad torem przy dnie)."""
     S = []
+    none = (0.0, (0, 0, 0), (0, 0, 0))
+
+    def at(r, a, z=0.0):
+        return (r * math.cos(a), r * math.sin(a), z)
+
+    def wipe(a):
+        # w górę przy ściance, przez krawędź szkła (ok. 0,148 m nad torem) i z powrotem nad środek
+        S.append(([at(.030, a), at(.040, a, .05), at(.047, a, .11), at(.052, a, .142),
+                   at(.059, a, .153), at(.064, a, .151), at(.050, a + .15, .19), at(.0, a, .21)],) + none)
+
+    main = None
     for i in range(34):
         r, ph = rng.uniform(.022, .032), rng.uniform(0, 6.28)
         sign = 1 if (i // 5) % 2 == 0 else -1
-        S.append(([(r * math.cos(ph + sign * 2 * math.pi * k / 15.0),
-                    r * math.sin(ph + sign * 2 * math.pi * k / 15.0)) for k in range(16)],
-                  0.0, (0, 0, 0), (0, 0, 0)))
-    return S, 24
+        S.append(([at(r, ph + sign * 2 * math.pi * k / 15.0) for k in range(16)],) + none)
+        if i % 5 == 4:                          # kierunek zaraz się zmieni: stuknięcie o szkło
+            a = ph + sign * .35
+            S.append(([at(r, ph), at(.046, a), at(.030, a + sign * .2)],) + none)
+        if i == 23:
+            wipe(ph)
+            main = len(S)
+    wipe(rng.uniform(0, 6.28))
+    return S, main
 
 
 class Stroke(object):
@@ -1855,7 +2284,8 @@ class Stroke(object):
         pts, width, color, color2 = spec
         pts = smooth_path(pts)                  # łamana -> gładka krzywa
         self.color = color
-        self.path = [frame.point(x, y, lift) for x, y in pts]
+        # trzecia współrzędna (opcjonalna): wysokość nad powierzchnią, np. otarcie pędzla o brzeg słoika
+        self.path = [frame.point(p[0], p[1], lift + (p[2] if len(p) > 2 else 0.0)) for p in pts]
         self.cum = [0.0]
         for i in range(1, len(self.path)):
             self.cum.append(self.cum[-1] + dist(self.path[i], self.path[i - 1]))
@@ -1906,6 +2336,7 @@ class Stroke(object):
 
 DRY_SECONDS = 10.0       # po tylu sekundach świeże pociągnięcie przestaje błyszczeć
 ENGAGE_S, RELEASE_S = 1.3, 1.6   # podniesienie narzędzia z miejsca spoczynku i odłożenie
+TRIP_S, DAB_S = 1.1, .7          # pędzel: droga z płótna na paletę (i z powrotem) i maczanie w farbie
 HOVER, RETOUCH = .006, .0035     # uniesienie (m) w oczekiwaniu na dźwięk: przed pociągnięciem / w dłuższej ciszy w jego trakcie
 TOUCH_S = .12            # tyle sekund przed dźwiękiem narzędzie zaczyna opadać na powierzchnię
 ROOM_S = .08             # w krótszej resztce dźwięku nie warto już zaczynać pociągnięcia
@@ -1925,12 +2356,31 @@ class Station(object):
 
     def __init__(self, index, key, label, look, frame, specs, main, kind, lift,
                  tool, bristle, work_dir, rest, active_seconds, target=None, pivot=None,
-                 length=.30, lean=.30):
+                 length=.30, lean=.30, speed=.15, bend=None, hop=(.014, .11, .05),
+                 reach=.25, styles=None, gesture=None, base=None, piles=None,
+                 reload_every=0, engage_s=ENGAGE_S):
+        """gesture – tryb "jedno pociągnięcie na jeden dźwięk": (prędkość, najkrótsza droga)
+        albo (None, 0) – całe pociągnięcie w czasie jednego gestu nagrania;
+        base – pociągnięcia gotowe od początku (podmalówka, nie liczą się do postępu);
+        piles – {barwa: (czubek, kierunek)}: kupki farby, w które pędzel się macza;
+        reload_every – po tylu pociągnięciach pędzel wraca po farbę (0 = tylko przy zmianie barwy);
+        engage_s – czas podniesienia narzędzia z miejsca spoczynku.
+
+        speed – prędkość (m/s), przy której narzędzie pochyla się w pełni w stronę ruchu;
+        bend – (ugięcie włosia w spoczynku, dodatkowe w ruchu) dla pędzla z make_brush;
+        hop – (najniższe, przyrost na metr odstępu, najwyższe) uniesienie przy przelocie;
+        reach – największy rozmach pętli przelotu (m); styles – lista (kierunek, obrót
+        wokół osi w stopniach), po kolei dla kolejnych pociągnięć (np. szpachelka)."""
         self.index, self.key, self.label = index, key, label
         self.look, self.frame, self.tool, self.bristle = look, frame, tool, bristle
         self.work_dir, self.rest_tip, self.rest_dir = work_dir, rest[0], norm(rest[1])
         self.pivot = pivot
         self.tool_length, self.lean, self.kind = length, lean, kind
+        self.speed_ref, self.bend_k, self.hop_k, self.reach = speed, bend, hop, reach
+        self.styles = styles
+        self.gesture, self.piles, self.reload_every, self.engage_s = gesture, piles, reload_every, engage_s
+        self.base = [Stroke(look, frame, spec, kind, lift * .5, 10 + index * 100 + i, i * .53 + index)
+                     for i, spec in enumerate(base or [])]
         self.target = target or frame.o          # punkt, na który patrzy uczestnik
         self.strokes = [Stroke(look, frame, spec, kind, lift, 30 + index * 100 + i, i * .37 + index)
                         for i, spec in enumerate(specs)]
@@ -1977,9 +2427,22 @@ class Station(object):
         self.hop_tan = (self.work_tan, self.work_tan)
         self.hop_height = .02
         self.lift = 0.0
+        self.prev = None                # poprzednie położenie czubka na torze (do prędkości)
+        self.vel = (0.0, 0.0, 0.0)      # wygładzona prędkość czubka (m/s)
+        self.bend = 0.0                 # wygładzone ugięcie włosia
+        style = self.styles[0] if self.styles else (self.work_dir, 0.0)
+        self.style_dir, self.roll = style[0], style[1]
+        self.trip, self.trip_state, self.trip_wait = 0.0, None, 0.0   # wyprawa po farbę
+        self.picking = self.picked = False   # podniesienie z maczaniem w farbie po drodze
+        self.loaded = None              # barwa farby na pędzlu
+        self.since_load = 0             # pociągnięcia od ostatniego maczania
+        self.duck = 1.0                 # ściszenie dźwięku w czasie wyprawy po farbę
         for stroke in self.strokes:
             stroke.reveal(0.0)
             stroke.moisten(1.0)
+        for stroke in self.base:
+            stroke.reveal(1.0)
+            stroke.moisten(0.0)
         self.fresh = []
         self._colour()
         self._pose(0.0, 0.0)
@@ -1988,36 +2451,92 @@ class Station(object):
         return clamp(self.drawn / self.main_len)
 
     def _colour(self):
-        if self.bristle is not None and self.i < len(self.strokes):
+        if self.bristle is None:
+            return
+        if self.piles is not None:              # pędzel ma kolor farby, w której był maczany
+            self.bristle.setUniformFloat('tint', list(self.loaded or (.9, .9, .85)))
+        elif self.i < len(self.strokes):
             self.bristle.setUniformFloat('tint', list(self.strokes[self.i].color))
 
     def _pose(self, lift, dt):
         e = self.engage
+        home_tip, home_dir, to_tip, to_dir, e = self._ends(e)
         turn = smootherstep(0.0, .75, e)        # najpierw narzędzie unosi się i obraca...
         go = smootherstep(.12, 1.0, e)          # ...potem płynie nad powierzchnię
         frame = self.frame
         n = frame.n
-        # pochylenie idzie za wygładzonym kierunkiem ruchu
+        # prędkość czubka na torze: od niej zależy pochylenie i ugięcie włosia
+        if dt > 0 and self.prev is not None:
+            v = sub(self.work_tip, self.prev)
+            if math.sqrt(dot(v, v)) / dt < 3.0:     # skok (reset, pauza) to nie ruch dłoni
+                v = tuple(c / dt for c in v)
+                self.vel = lerp3(self.vel, v, 1.0 - math.exp(-dt * 10.0))
+        self.prev = self.work_tip
+        speed = math.sqrt(dot(self.vel, self.vel))
+        drag = smoothstep(0.0, self.speed_ref, speed)
+        # kąt trzymania: dla szpachelki inny przy rozcieraniu, inny przy zbieraniu farby
+        if self.styles:
+            want = self.styles[min(self.i, len(self.strokes) - 1) % len(self.styles)]
+            k = 1.0 - math.exp(-dt * 4.0)
+            self.style_dir = norm(lerp3(self.style_dir, want[0], k))
+            self.roll += (want[1] - self.roll) * k
+        # pochylenie idzie za wygładzonym kierunkiem ruchu – tym mocniej, im szybszy ruch
         self.tan = lerp3(self.tan, self.work_tan, 1.0 - math.exp(-dt * 7.0))
         if self.pivot is not None:
             work_dir = norm(sub(self.pivot, self.work_tip))
         else:
-            work_dir = norm(add(self.work_dir, self.tan, self.lean))
-        # drobny, powolny ruch dłoni – narzędzie nigdy nie jest sztywne jak maszyna
-        t, k = self.clock, .020 * e
-        work_dir = add(work_dir, frame.r, k * (math.sin(t * 1.7 + self.index) + .5 * math.sin(t * 4.3)))
-        work_dir = norm(add(work_dir, frame.u, k * (math.sin(t * 1.3 + 2.0 * self.index)
-                                                    + .5 * math.sin(t * 3.7 + 1.0))))
+            work_dir = norm(add(self.style_dir, self.tan, self.lean * (.35 + .65 * drag)))
+        # drobny, powolny, niepowtarzalny ruch dłoni – narzędzie nigdy nie jest sztywne jak maszyna
+        t, k = self.clock, .022 * e
+        work_dir = add(work_dir, frame.r, k * wander(t * .9, self.index * 3.0))
+        work_dir = norm(add(work_dir, frame.u, k * wander(t * .8, self.index * 3.0 + 1.0)))
         self.lift += (lift - self.lift) * (1.0 - math.exp(-dt * 25.0))
-        tip = lerp3(self.rest_tip, add(self.work_tip, n, self.lift), go)
         arc = math.sin(math.pi * go)
-        tip = add(add(tip, n, .05 * arc), UP, .035 * arc)
-        direction = slerp(self.rest_dir, work_dir, turn)
+        if to_tip is None:                      # z miejsca spoczynku (albo z palety) do pracy
+            tip = lerp3(home_tip, add(self.work_tip, n, self.lift), go)
+            tip = add(add(tip, n, .05 * arc), UP, .035 * arc)
+            direction = slerp(home_dir, work_dir, turn)
+        else:                                   # z miejsca spoczynku do kupki farby na palecie
+            tip = add(lerp3(home_tip, to_tip, go), UP, .08 * arc)
+            direction = slerp(home_dir, to_dir, turn)
+            go = 0.0
         self.tip = tip
-        self.tool.setPosition(tip)
-        self.tool.lookAt(add(tip, direction))
+        if self.bend_k is not None:
+            self._bend(tip, direction, drag, go, dt)
+        else:
+            self.tool.setPosition(tip)
+            self.tool.lookAt(add(tip, direction), self.roll * turn)
         self.emitter.setPosition(tip)
         self.look.tool_shadow(self.index, tip, add(tip, direction, self.tool_length))
+
+    def _bend(self, tip, direction, drag, go, dt):
+        """Pędzel z make_brush: dolna część włosia ugina się, gdy pędzel dotyka
+        powierzchni (albo jest w wodzie) – mocniej w ruchu – i kładzie się w stronę,
+        w którą pędzel jest ciągnięty; trzonek idzie dalej swoim kierunkiem."""
+        n = self.frame.n
+        if self.pivot is not None:              # słoik: włosie pracuje, póki jest pod wodą
+            depth = dot(sub(tip, self.frame.o), n)
+            contact = go * (1.0 - smoothstep(.09, .115, depth))
+        else:                                   # płótno: dotyk = brak uniesienia
+            contact = go * (1.0 - smoothstep(0.0, .004, self.lift))
+        rest, more = self.bend_k
+        want = contact * (rest + more * drag)
+        # szybko się ugina, trochę wolniej prostuje (sprężyste włosie)
+        rate = 18.0 if want > self.bend else 11.0
+        self.bend += (want - self.bend) * (1.0 - math.exp(-dt * rate))
+        # w płaszczyźnie powierzchni: kierunek ruchu, a bez ruchu – rzut trzonka
+        flat = add(direction, n, -dot(direction, n))
+        flat = norm(flat) if dot(flat, flat) > 1e-8 else self.frame.u
+        v = add(self.vel, n, -dot(self.vel, n))
+        if dot(v, v) > 1e-8:
+            flat = norm(lerp3(flat, norm(v), drag))
+        low = slerp(direction, norm(add(flat, n, .30)), self.bend)
+        brush = self.tool
+        knee = add(tip, low, brush.knee)
+        brush.low.setPosition(tip)
+        brush.low.lookAt(add(tip, low))
+        brush.upper.setPosition(knee)
+        brush.upper.lookAt(add(knee, direction))
 
     def update(self, dt, active, left=None):
         """dt – upływ czasu (ćwiczenia; w pauzie i po zakończeniu – rzeczywisty);
@@ -2026,9 +2545,21 @@ class Station(object):
         self.left_s = left
         step = dt / FADE_IN_S if active else -dt / FADE_OUT_S
         self.gain = clamp(self.gain + step)
-        self.engage = clamp(self.engage + (dt / ENGAGE_S if active else -dt / RELEASE_S))
+        if self.piles is not None and active and self.engage <= 0.0 and dt > 0:
+            self.picking, self.picked = True, False     # podnosi pędzel i po drodze macza go w farbie
+        self.engage = clamp(self.engage + (dt / self.engage_s if active else -dt / RELEASE_S))
+        if self.picking:
+            if self.engage >= .5 and not self.picked:
+                self.picked = True
+                self._load()
+            if self.engage >= 1.0 or self.engage <= 0.0:
+                self.picking = False
+        self._trip_update(dt, active)
         self.clock += dt
-        self.voice.volume(self.gain)
+        # w czasie wyprawy po farbę dźwięk płótna cichnie (nagranie biegnie dalej po cichu)
+        want = 0.0 if self.trip_state in ('out', 'dab') else 1.0
+        self.duck += (want - self.duck) * (1.0 - math.exp(-dt * 6.0))
+        self.voice.volume(self.gain * self.duck)
         self.voice.advance(dt, active)
         # kręgi na wodzie idą za głośnością nagrania (dwa stopnie wygładzania)
         target = self.voice.level() if active else 0.0
@@ -2036,11 +2567,177 @@ class Station(object):
         self.drive += (self.level - self.drive) * min(1.0, dt * 16.0)
         lift = 0.0
         if active and dt > 0:
-            lift = self._work(dt, self.engage >= 1.0)
+            ready = self.engage >= 1.0 and self.trip_state is None
+            lift = self._work_gesture(dt, ready) if self.gesture else self._work(dt, ready)
         else:
+            if self.gesture and self.seg is not None:
+                self._next_stroke()             # przerwane pociągnięcie zostaje takie, jakie jest
             self.seg = self.mark = None
         self._dry(dt)
         self._pose(lift, dt)
+
+    # -- farba na pędzlu -------------------------------------------------
+    def _pile(self, color):
+        """Kupka farby najbliższa barwie pociągnięcia: (barwa kupki, czubek, kierunek)."""
+        best = min(self.piles, key=lambda c: sum((c[k] - color[k]) ** 2 for k in range(3)))
+        return (best,) + tuple(self.piles[best])
+
+    def _want(self):
+        """Barwa pociągnięcia, które pędzel ma teraz zrobić."""
+        return self.strokes[min(self.i, len(self.strokes) - 1)].color
+
+    def _ends(self, e):
+        """Między jakimi pozami płynie narzędzie: (skąd czubek, kierunek, dokąd czubek,
+        kierunek, postęp). "Dokąd" = None oznacza: do pracy na powierzchni."""
+        if self.piles is None:
+            return self.rest_tip, self.rest_dir, None, None, e
+        _, tip, direction = self._pile(self._want())
+        # maczanie: czubek zatacza w farbie małe kółka
+        w = .005 * smoothstep(0.0, .3, self.trip if self.trip > 0 else 1.0 - abs(e - .5) * 4.0)
+        tip = add(tip, (math.cos(self.clock * 7.0) * w, 0.0, math.sin(self.clock * 7.0) * w))
+        if self.trip > 0.0:
+            return tip, direction, None, None, min(e, 1.0 - self.trip)
+        if self.picking:
+            if e < .5:
+                return self.rest_tip, self.rest_dir, tip, direction, e / .5
+            return tip, direction, None, None, (e - .5) / .5
+        return self.rest_tip, self.rest_dir, None, None, e
+
+    def _load(self):
+        self.loaded = self._pile(self._want())[0]
+        self.since_load = 0
+        self._colour()
+
+    def _needs_load(self):
+        if self.piles is None or self.i >= len(self.strokes):
+            return False
+        if self._pile(self._want())[0] != self.loaded:
+            return True
+        return self.reload_every > 0 and self.since_load >= self.reload_every
+
+    def _trip_update(self, dt, active):
+        """Wyprawa po farbę: z płótna na paletę (TRIP_S), maczanie (DAB_S), z powrotem."""
+        if self.trip_state is None:
+            return
+        if not active:                          # kotwica się skończyła: pędzel wraca od razu
+            self.trip = max(0.0, self.trip - dt / TRIP_S)
+            if self.trip <= 0.0:
+                self.trip_state = None
+            return
+        if self.trip_state == 'out':
+            self.trip = min(1.0, self.trip + dt / TRIP_S)
+            if self.trip >= 1.0:
+                self.trip_state, self.trip_wait = 'dab', DAB_S
+                self._load()
+                # wróci prosto na początek następnego pociągnięcia
+                self.work_tip, self.work_tan = self.strokes[self.i].at(0.0)
+                self.hop = 0.0
+        elif self.trip_state == 'dab':
+            self.trip_wait -= dt
+            if self.trip_wait <= 0.0:
+                self.trip_state = 'back'
+        else:
+            self.trip = max(0.0, self.trip - dt / TRIP_S)
+            if self.trip <= 0.0:
+                self.trip_state = None
+
+    # -- tryb gestów: jedno pociągnięcie na jeden dźwięk ------------------
+    def _stroke(self, i):
+        """Pociągnięcie nr i; po ostatnim narzędzie dalej pracuje po wcześniejszych
+        (sam ruch, bez nowej farby). Zwraca (pociągnięcie, czy nowe)."""
+        n = len(self.strokes)
+        if i < n:
+            return self.strokes[i], True
+        tail = min(12, n)
+        return self.strokes[n - tail + (i - n) % tail], False
+
+    def _next_stroke(self):
+        stroke, real = self._stroke(self.i)
+        if real and stroke.node is not None:
+            stroke.reveal(max(self.s, 1e-4) / stroke.length if self.s < stroke.length else 1.0)
+        self.seg, self.s = None, 0.0
+        self.i += 1
+        self.since_load += 1
+        if self.piles is None:
+            self._colour()
+
+    def _begin_hop(self, u):
+        """Przelot do początku następnego pociągnięcia – zdąży przed następnym dźwiękiem."""
+        voice = self.voice
+        start, into = self._stroke(self.i)[0].at(0.0)
+        gap = dist(self.work_tip, start)
+        if gap < .002:
+            self.hop = 0.0
+            return
+        a = voice.span(voice.index(u + .01, ROOM_S))[0]
+        need = clamp(.10 + gap, .12, .55)
+        self.hop = self.hop_len = clamp(a - u - .03, .10, max(.12, need * 1.8))
+        out = self.work_tan
+        low, per_m, high = self.hop_k
+        self.hop_height = clamp(low + per_m * gap, low, high)
+        reach = clamp(gap, .02, max(.02, self.reach)) * .8
+        self.hop_from, self.hop_to, self.hop_tan = self.work_tip, start, (out, into)
+        self.hop_out, self.hop_in = add((0, 0, 0), out, reach), add((0, 0, 0), into, reach)
+
+    def _work_gesture(self, dt, ready):
+        """Każdy gest nagrania to jedno pociągnięcie: narzędzie dotyka powierzchni, gdy
+        dźwięk się zaczyna, sunie tym szybciej, im głośniej, i odrywa się, gdy cichnie.
+        Między gestami przelatuje do następnego pociągnięcia (albo jedzie po farbę)."""
+        voice = self.voice
+        if voice.epoch != self.epoch:           # pętla zaczęła się od nowa (np. po pauzie)
+            self.epoch = voice.epoch
+            if self.seg is not None:
+                self._next_stroke()
+        if not ready:
+            return HOVER
+        u = voice.now() + SYNC_SHIFT
+        stroke, real = self._stroke(self.i)
+        if self.hop > 0.0:                      # przelot do początku następnego pociągnięcia
+            if dt < self.hop:
+                self.hop -= dt
+                k = 1.0 - self.hop / self.hop_len
+                w = k + (smootherstep(0.0, 1.0, k) - k) * .7
+                self.work_tip = hermite(self.hop_from, self.hop_out, self.hop_to, self.hop_in, w)
+                self.work_tan = lerp3(self.hop_tan[0], self.hop_tan[1], w)
+                return self.hop_height * math.sin(math.pi * k) ** 2 + HOVER * k
+            self.hop = 0.0
+            self.work_tip, self.work_tan = self.hop_to, self.hop_tan[1]
+        if self.seg is None:
+            if dist(self.work_tip, stroke.at(0.0)[0]) > .003:
+                self._begin_hop(u)              # np. po przerwanej kotwicy: najpierw na początek
+                return HOVER
+            a, b = voice.span(voice.index(u, ROOM_S))
+            if u < a:                           # czeka tuż nad powierzchnią, opada przed dźwiękiem
+                return HOVER * smoothstep(0.0, TOUCH_S, a - u)
+            speed, shortest = self.gesture
+            length = stroke.length
+            if speed is not None:
+                length = clamp(speed * (b - a), min(shortest, stroke.length), stroke.length)
+            if u > a + .02:                     # spóźnione wejście: krótsze pociągnięcie
+                length *= clamp((b - u) / max(b - a, 1e-3), .3, 1.0)
+            e0 = voice.energy(u)
+            self.seg = (b, e0, max(1e-6, voice.energy(b) - e0), length)
+            if real and self.kind != 1 and stroke.node is not None and stroke not in self.fresh:
+                stroke.moisten(1.0)
+                self.fresh.append(stroke)
+        end, e0, energy, length = self.seg
+        at = min(u, end)
+        k = clamp((voice.energy(at) - e0) / energy)
+        s = length * (k + (smoothstep(0.0, 1.0, k) - k) * EASE)
+        if real:
+            self.drawn += max(0.0, s - self.s)
+            stroke.reveal(max(s, 1e-4) / stroke.length)
+        self.s = s
+        self.work_tip, self.work_tan = stroke.at(s)
+        if u >= end:                            # koniec dźwięku: narzędzie się odrywa
+            self._next_stroke()
+            if self._needs_load():
+                self.trip_state = 'out'         # po farbę na paletę
+            else:
+                self._begin_hop(u)
+            return 0.0
+        # w krótkiej ciszy w środku gestu narzędzie lekko się unosi
+        return RETOUCH * (1.0 - voice.nearness(at)) ** 2
 
     def _dry(self, dt):
         current = self.strokes[self.i] if self.i < len(self.strokes) else None
@@ -2074,11 +2771,12 @@ class Station(object):
         self.hop_tan = (out, out)
         self.hop_out = self.hop_in = (0.0, 0.0, 0.0)
         gap = self.gaps[self.i]
-        self.hop_height = clamp(.014 + .11 * gap, .014, .05)
+        low, per_m, high = self.hop_k
+        self.hop_height = clamp(low + per_m * gap, low, high)
         if self.i + 1 < len(self.strokes):
             start, into = self.strokes[self.i + 1].at(0.0)
             # pętla: narzędzie wychodzi w kierunku ruchu i wchodzi w kierunku następnego
-            reach = clamp(gap, .02, .25) * .8
+            reach = clamp(gap, .02, max(.02, self.reach)) * .8
             self.hop_to, self.hop_tan = start, (out, into)
             self.hop_out, self.hop_in = add((0, 0, 0), out, reach), add((0, 0, 0), into, reach)
 
@@ -2278,16 +2976,42 @@ def tool_group(look):
     return group
 
 
+class Brush(object):
+    """Pędzel z dwóch części ustawianych osobno (zob. Station._bend): dolna połowa
+    włosia (od czubka do „kolana”) i reszta – górna połowa włosia, skuwka, trzonek."""
+    knee = .015                                 # długość dolnej, uginającej się części włosia
+
+    def __init__(self, low, upper):
+        self.low, self.upper = low, upper
+
+
+class Uniforms(object):
+    """Ustawia ten sam uniform na kilku węzłach (kolor farby na obu częściach włosia)."""
+
+    def __init__(self, nodes):
+        self.nodes = nodes
+
+    def setUniformFloat(self, name, value):
+        for node in self.nodes:
+            node.setUniformFloat(name, value)
+
+
 def make_brush(look, length=.30, handle=(.16, .25, .42)):
-    """Pędzel wzdłuż osi +Z, czubek włosia w (0, 0, 0)."""
-    group = tool_group(look)
-    bristle = look.solid(Shape().tube((0, 0, 0), (0, 0, .028), .0025, .0085, 8),
-                         (.9, .9, .85), parent=group)
-    look.solid(Shape().tube((0, 0, .028), (0, 0, .062), .0085, .0075, 8),
-               (.62, .62, .64), parent=group, gloss=.6)
-    look.solid(Shape().tube((0, 0, .062), (0, 0, length), .0072, .0042, 8),
-               handle, parent=group, gloss=.25)
-    return group, bristle
+    """Pędzel wzdłuż osi +Z, czubek włosia w (0, 0, 0) dolnej części; górna część
+    zaczyna się w „kolanie” (Brush.knee)."""
+    low, upper = tool_group(look), tool_group(look)
+    k, r = Brush.knee, lambda z: .0025 + (.0085 - .0025) * z / .028
+    hair = (.9, .9, .85)
+    # części zachodzą na siebie o 2 mm, żeby przy ugięciu nie było szpary
+    b1 = look.solid(Shape().tube((0, 0, 0), (0, 0, k + .002), .0025, r(k + .002), 8),
+                    hair, parent=low)
+    b2 = look.solid(Shape().tube((0, 0, -.002), (0, 0, .028 - k), r(k - .002), .0085, 8),
+                    hair, parent=upper)
+    look.solid(Shape().tube((0, 0, .028 - k), (0, 0, .062 - k), .0085, .0075, 8),
+               (.62, .62, .64), parent=upper, gloss=.6)
+    look.solid(Shape().tube((0, 0, .062 - k), (0, 0, length - k), .0072, .0042, 8),
+               handle, parent=upper, gloss=.25)
+    return Brush(low, upper), Uniforms([b1, b2])
 
 
 def make_pencil(look):
@@ -2312,6 +3036,14 @@ def make_knife(look):
     return group, None
 
 
+def add_model(path):
+    """Model z pliku, cieniowany przez vizfx. Wbudowane światło otoczenia vizfx to jasny dzień –
+    w nocnej pracowni przyciemniamy je na każdym modelu."""
+    model = vizfx.addChild(path)
+    model.setUniformFloat('vizfx_EnvironmentScale', ROOM_ENV)
+    return model
+
+
 class Studio(object):
     def __init__(self):
         rng = random.Random(SEED)
@@ -2322,10 +3054,11 @@ class Studio(object):
         viz.clearcolor(.01, .01, .015)
 
         # Cztery powierzchnie robocze
-        self.canvas = Frame((0.0, 1.15, 1.75), (0, 0, -1), 10.0)
-        self.board = Frame((-1.15, .93, .85), (1.15, 0, -.85), 50.0)
-        self.jar = Frame((1.05, .725, 1.05), (0, 0, -1), 90.0)
-        self.palette = Frame((-.60, .665, 1.22), (.60, 0, -1.22), 68.0)
+        self.canvas = Frame(CANVAS_POSE[0], (0, 0, -1), CANVAS_POSE[1])
+        toward = lambda q: (-q[0], 0.0, -q[2])          # poziomo w stronę widza
+        self.board = Frame(BOARD_POSE[0], toward(BOARD_POSE[0]), BOARD_POSE[1])
+        self.jar = Frame(JAR_POS, (0, 0, -1), 90.0)
+        self.palette = Frame(PALETTE_POS, toward(PALETTE_POS), 68.0)
         jar_light = add(self.jar.o, (-.12, .34, -.16))
         work_lights = [self.canvas.point(0, 0, .40), self.board.point(0, 0, .36),
                        jar_light, self.palette.point(0, 0, .36)]
@@ -2344,26 +3077,34 @@ class Studio(object):
         guided = PREVIEW_S - 1.0 + GUIDED_S - FADE_OUT_S
         c, b, j, p = self.canvas, self.board, self.jar, self.palette
         brush, bristle = make_brush(look)
-        specs, main = painting_strokes(rng)
+        base, specs, main = painting_strokes(rng)
+        # pędzel macza się w kupkach farby zmieszanych szpachelką (trzonek ku widzowi, w górę)
+        dab = p.vector(.30, -.70, .65)
+        piles = {MIX_ORANGE: (p.point(PILE_ORANGE[0], PILE_ORANGE[1], .004), dab),
+                 MIX_VIOLET: (p.point(PILE_VIOLET[0], PILE_VIOLET[1], .004), dab)}
         canvas = Station(0, 'pedzel', 'pędzel na płótnie', look, c, specs, main, 0, .0016,
                          brush, bristle, c.vector(.35, -.38, .86),
-                         (c.point(-.24, -.452, .040), c.r), guided, length=.30, lean=.34)
+                         (c.point(-.24, -.452, .040), c.r), guided, length=.30, lean=.34,
+                         speed=.15, bend=(.15, .45), gesture=(None, 0.0), base=base,
+                         piles=piles, reload_every=10, engage_s=2.6)
         specs, main = sketch_strokes(rng)
         sketch = Station(1, 'olowek', 'ołówek na papierze', look, b, specs, main, 1, .0036,
                          make_pencil(look)[0], None, b.vector(.42, -.42, .80),
-                         (b.point(-.16, -.262, .024), b.r), guided, length=.175, lean=.26)
+                         (b.point(-.16, -.292 if DRAWING_TABLE_PATH else -.262, .024), b.r), guided, length=.175,
+                         lean=.12, speed=.08, hop=(.003, .10, .04))
         specs, main = swirl_strokes(rng)
         rinse, rinse_bristle = make_brush(look, .27, (.50, .16, .14))
         water = Station(2, 'woda', 'woda w słoiku', look, j, specs, main, 0, .012,
-                        rinse, rinse_bristle, UP,
-                        (j.point(.030, .0, .012), (.34, 1.0, -.10)), guided,
+                        rinse, rinse_bristle, UP, self._jar_rest(), guided,
                         target=add(j.o, UP, .08), pivot=add(j.o, (.012, .30, -.008)),
-                        length=.27)
+                        length=.27, speed=.12, bend=(.10, .35), hop=(.004, .05, .012), reach=.05)
         specs, main = palette_strokes(rng)
         knife = Station(3, 'paleta', 'szpachelka na palecie', look, p, specs, main, 2, .0045,
                         make_knife(look)[0], None, p.vector(.50, -.62, .50),
-                        (p.point(.115, -.070, .004), p.vector(-.96, .12, .05)), guided,
-                        length=.235, lean=.38)
+                        (p.point(.115, -.105, .004), p.vector(-.96, .12, .05)), guided,
+                        length=.235, lean=.38, speed=.10, gesture=(None, 0.0),
+                        # na zmianę: rozcieranie płasko przyłożonym ostrzem i zbieranie farby pod większym kątem
+                        styles=[(p.vector(.55, -.72, .20), 0.0), (p.vector(.45, -.55, .62), 30.0)])
         self.stations = [canvas, sketch, water, knife]
         self.time = 0.0
         self.pulse = 9.0        # sekundy od ostatniego zaznaczonego powrotu uwagi
@@ -2373,6 +3114,64 @@ class Studio(object):
 
     # -- pokój -------------------------------------------------------------
     def _room(self):
+        self.room_lights = None
+        if ROOM_MODEL:
+            path = os.path.join(HERE, ROOM_MODEL)
+            if vizfx is not None and os.path.exists(path):
+                self._room_model(path)
+                return
+            print('POKÓJ: brak vizfx albo pliku %s – używam pokoju z kodu' % path)
+        self._room_code()
+
+    def _room_model(self, path):
+        """Pokój z pliku glTF, cieniowany przez vizfx: lampa, księżyc i światła robocze."""
+        look = self.look
+        room = add_model(path)
+        room.setEuler([ROOM_POSE['yaw'], 0, 0])
+        room.setPosition(list(ROOM_POSE['pos']))
+        vizfx.setAmbientColor([0.0, 0.0, 0.0])     # światło rozproszone liczy ROOM_EFFECT
+        # zestaw modułowy: zapasowe ścianki leżą obok pokoju – chowamy wszystko poza nim;
+        # szyby (lambert14) nie rzucają cienia, żeby księżyc wpadał przez okna
+        lo, hi = (-ROOM_X - .3, -.1, ROOM_Z0 - .3), (ROOM_X + .3, ROOM_H + .3, ROOM_Z1 + .3)
+        for name in room.getNodeNames():
+            if name == os.path.basename(path):
+                continue
+            try:
+                part = room.getChild(name)
+                sx, sy, sz, cx, cy, cz = part.getBoundingBox(viz.ABS_GLOBAL)
+            except Exception:
+                continue
+            size, mid = (sx, sy, sz), (cx, cy, cz)
+            if any(mid[i] + size[i] * .5 < lo[i] or mid[i] - size[i] * .5 > hi[i] for i in range(3)):
+                part.visible(False)
+            elif 'lambert14' in name:
+                part.disable(viz.SHADOW_CASTING)
+        self.room = room
+        # widok za oknem: jedna płaszczyzna za całą ścianą z oknami (drewno i papier ją zasłaniają)
+        zc, zh = .5 * (ROOM_Z0 + ROOM_Z1), .5 * (ROOM_Z1 - ROOM_Z0)
+        outside = look.solid(Shape().rect((-ROOM_X - .12, ROOM_H * .5, zc), (0.0, 0.0, 1.0), UP,
+                                          zh, ROOM_H * .5, unit=True), (1, 1, 1), 5)
+        look.window_view(outside)
+        outside.disable(viz.SHADOW_CASTING)
+        # lampę dla modeli dodaje Look.compile() (ROOM_EFFECT)
+        # księżyc: światło kierunkowe wpadające przez szyby (cień rzucają ściany i szprosy)
+        d = norm(MOON_DIR)
+        moon = vizfx.addDirectionalLight(shadow=viz.SHADOW_DEPTH_MAP,
+                                         euler=[math.degrees(math.atan2(-d[0], -d[2])),
+                                                math.degrees(math.asin(d[1])), 0])
+        moon.color([c / max(MOON_COLOR) for c in MOON_COLOR])
+        moon.setIntensity(ROOM_MOON)
+        # światła robocze: grające miejsce jaśnieje też na podłodze
+        work = []
+        for p in look.work_lights:
+            w = vizfx.addPointLight(pos=list(p))
+            w.color([1.0, .80, .56])
+            w.quadraticAttenuation(9.0)
+            w.setIntensity(0.0)
+            work.append(w)
+        self.room_lights = work
+
+    def _room_code(self):
         look = self.look
         x, z0, z1, h = ROOM_X, ROOM_Z0, ROOM_Z1, ROOM_H
         zc, zh = .5 * (z0 + z1), .5 * (z1 - z0)
@@ -2395,7 +3194,7 @@ class Studio(object):
         # okno: nocne niebo, rama ze szprosami, parapet
         wz, wy = .5 * (w['z0'] + w['z1']), .5 * (w['y0'] + w['y1'])
         hz, hy = .5 * (w['z1'] - w['z0']), .5 * (w['y1'] - w['y0'])
-        look.solid(Shape().rect((-x - .06, wy, wz), Z, Y, hz, hy, unit=True), (1, 1, 1), 5)
+        look.window_view(look.solid(Shape().rect((-x - .06, wy, wz), Z, Y, hz, hy, unit=True), (1, 1, 1), 5))
         frame = Shape()
         for dz in (-hz, 0.0, hz):
             frame.box((-x - .02, wy, wz + dz), X, Y, Z, .08, 2 * hy + .05, .05 if dz else .03)
@@ -2418,6 +3217,21 @@ class Studio(object):
         look.cast_rect(c.point(0, 0, -.0110), c.r, c.u, .39, .46)
         look.cast_rect(c.point(0, -.474, .022), c.r, c.n, .44, .0425)
         look.occlude(c.point(0, 0, -.06), .42)
+        path = os.path.join(HERE, EASEL_MODEL) if EASEL_MODEL else None
+        if path and vizfx is not None and os.path.exists(path):
+            easel = add_model(path)
+            for spare in ('Easel2', 'Easel3'):       # w pliku są trzy sztalugi – zostaje pusta
+                easel.getChild(spare).remove()
+            easel.setPosition(list(EASEL_POS))
+            # cienie (analityczne) na płótnie, stoliku i podłodze z kodu: nogi, maszt, tylna noga
+            x0, z0 = EASEL_POS[0], EASEL_POS[2]
+            for side in (-1, 1):
+                look.cast_capsule((x0 + side * .36, 0.0, z0 - .465), (x0, .90, z0 - .32), .018)
+            look.cast_capsule((x0, .40, z0 - .40), (x0, 2.0, z0 - .15), .018)
+            look.cast_capsule((x0, 0.0, z0 + .30), (x0, 1.45, z0 - .14), .016)
+            return
+        if path:
+            print('SZTALUGA: brak vizfx albo pliku %s – sztaluga z kodu' % path)
         wood = Shape()
         apex = (0.0, 1.68, 1.93)
         for side in (-1, 1):
@@ -2433,6 +3247,19 @@ class Studio(object):
 
     def _drawing_table(self):
         look, b = self.look, self.board
+        if DRAWING_TABLE_PATH:
+            # blat opada w stronę +x pliku: obracamy +x w kierunku widza (b.n w poziomie)
+            table = add_model(DRAWING_TABLE_PATH)
+            table.setScale([DRAWING_TABLE_SCALE] * 3)
+            table.setEuler([math.degrees(math.atan2(-b.n[2], b.n[0])), 0, 0])
+            sx, sy, sz, cx, cy, cz = table.getBoundingBox(viz.ABS_GLOBAL)
+            h = norm((b.n[0], 0.0, b.n[2]))
+            shift = DRAWING_TOP[0] * DRAWING_TABLE_SCALE / .0254   # środek blatu leży o tyle bliżej widza
+            table.setPosition([b.o[0] - h[0] * shift - cx, -(cy - sy * .5), b.o[2] - h[2] * shift - cz])
+            look.solid(Shape().rect(b.point(0, 0, .0012), b.r, b.u, .25, .18), PAPER, 4)
+            look.cast_rect(b.point(0, 0, -.02), b.r, b.u, sz * .5, sx * .5)
+            look.occlude(b.point(0, 0, -.08), .40)
+            return
         look.solid(Shape().box(b.point(0, 0, -.017), b.r, b.u, b.n, .84, .62, .03), WOOD, 3)
         look.solid(Shape().rect(b.point(0, 0, .0012), b.r, b.u, .25, .18), PAPER, 4)
         look.cast_rect(b.point(0, 0, -.017), b.r, b.u, .42, .31)
@@ -2452,6 +3279,26 @@ class Studio(object):
         look, j = self.look, self.jar
         X, Z = (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
         cx, cz, top = j.o[0], j.o[2], j.o[1] - .005
+        path = os.path.join(HERE, SIDE_TABLE_MODEL) if SIDE_TABLE_MODEL else None
+        if path and vizfx is not None and os.path.exists(path):
+            table = add_model(path)
+            sx, sy, sz, bx, by, bz = table.getBoundingBox(viz.ABS_GLOBAL)
+            k = top / sy                             # wierzch blatu na wysokości `top`
+            table.setScale([k, k, k])
+            table.setEuler([SIDE_TABLE_YAW, 0, 0])
+            table.setPosition([cx - bx * k, -(by - sy * .5) * k, cz - bz * k])
+            r = .5 * min(sx, sz) * k
+            look.cast_ellipse((cx, top - .015, cz), X, Z, r, r)
+            look.occlude((cx, top - .06, cz), r)
+        else:
+            if path:
+                print('STOLIK: brak vizfx albo pliku %s – stolik z kodu' % path)
+            self._side_table_code(cx, cz, top)
+        self._jar(cx, cz, top)
+
+    def _side_table_code(self, cx, cz, top):
+        look = self.look
+        X, Z = (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
         table = Shape()
         table.tube((cx, top - .03, cz), (cx, top, cz), .30, .30, 32)
         table.tube((cx, .03, cz), (cx, top - .03, cz), .028, .028, 8)
@@ -2460,13 +3307,29 @@ class Studio(object):
         look.cast_ellipse((cx, top - .015, cz), X, Z, .30, .30)
         look.cast_capsule((cx, .03, cz), (cx, top - .03, cz), .026)
         look.occlude((cx, top - .06, cz), .30)
+
+    def _jar_rest(self):
+        """Pędzel odstawiony do słoika: czubek na dnie przy dalszej ściance, trzonek oparty
+        o brzeg szkła od strony widza (szkło: promień 0,056 m, brzeg 0,16 m nad dnem)."""
+        o = self.jar.o
+        to = norm((-o[0], 0.0, -o[2]))                  # poziomo w stronę widza
+        side = (to[2], 0.0, -to[0])
+        tip = add(add(o, to, -.024), side, .010)
+        tip = (tip[0], o[1] + .012, tip[2])
+        rim = add(add(o, to, .054), side, -.012)
+        rim = (rim[0], o[1] + .163, rim[2])             # tuż nad krawędzią (grubość trzonka)
+        return tip, norm(sub(rim, tip))
+
+    def _jar(self, cx, cz, top):
+        look = self.look
+        X, Z = (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
         look.occlude((cx, top + .045, cz), .052)            # słoik
         look.jar = (cx, top + .115, cz)
         # słoik: woda (walec + lustro) i szkło
         water = Shape()
         water.tube((cx, top + .004, cz), (cx, top + .115, cz), .050, .050, 24, caps=False)
         water.disc((cx, top + .115, cz), X, Z, .050, .050, 24)
-        self.water = look.apply(water.node(), 'glass', isWater=1.0, tint=(.30, .33, .50),
+        self.water = look.apply(water.node(), 'glass', isWater=1.0, tint=WASH_TINT,
                                 tintAmt=0.0, ripple=0.0)
         # woda i szkło są zbudowane wokół osi słoika: przesuwamy środek do (0, 0, 0)
         look.blend(self.water, 440)
@@ -2476,6 +3339,26 @@ class Studio(object):
         look.blend(look.apply(glass.node(), 'glass', isWater=0.0), 450)
 
     def _stool(self):
+        look, p = self.look, self.palette
+        cx, cz = p.o[0], p.o[2]
+        path = os.path.join(HERE, STOOL_MODEL) if STOOL_MODEL else None
+        if path and vizfx is not None and os.path.exists(path):
+            stool = add_model(path)
+            sx, sy, sz, bx, by, bz = stool.getBoundingBox(viz.ABS_GLOBAL)
+            k = STOOL_SEAT / sy                     # góra siedziska na wysokości STOOL_SEAT
+            stool.setScale([k, k, k])
+            stool.setEuler([STOOL_YAW, 0, 0])
+            stool.setPosition([cx - bx * k, -(by - sy * .5) * k, cz - bz * k])
+            r = .5 * min(sx, sz) * k * .9           # promień siedziska (cień na palecie i podłodze z kodu)
+            look.cast_ellipse((cx, STOOL_SEAT - .015, cz), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), r, r)
+            look.occlude((cx, STOOL_SEAT - .06, cz), r)
+        else:
+            if path:
+                print('STOŁEK: brak vizfx albo pliku %s – stołek z kodu' % path)
+            self._stool_code()
+        self._palette()
+
+    def _stool_code(self):
         look, p = self.look, self.palette
         cx, cz = p.o[0], p.o[2]
         stool = Shape()
@@ -2488,8 +3371,11 @@ class Studio(object):
                               (cx + .10 * math.cos(a), .59, cz + .10 * math.sin(a)), .014)
         look.solid(stool, WOOD_DARK, 3)
         look.cast_ellipse((cx, .60, cz), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), .19, .19)
-        look.cast_ellipse(p.point(0, 0, -.004), p.r, p.u, .20, .145)
         look.occlude((cx, .55, cz), .19)
+
+    def _palette(self):
+        look, p = self.look, self.palette
+        look.cast_ellipse(p.point(0, 0, -.004), p.r, p.u, .20, .145)
         # paleta oparta o stołek, pochylona ku widzowi; kleksy farby na dalszym brzegu
         look.solid(Shape().disc(p.point(0, 0, 0), p.r, p.u, .20, .145, 36), (.58, .42, .27), 3)
         support = Shape()
@@ -2505,18 +3391,51 @@ class Studio(object):
     def _lamp(self):
         look = self.look
         x, y, z = LAMP_POS
+        path = os.path.join(HERE, LAMP_MODEL) if LAMP_MODEL else None
+        if path and vizfx is not None and os.path.exists(path):
+            self._lantern(path)
+            return
+        if path:
+            print('LAMPA: brak vizfx albo pliku %s – klosz z kodu' % path)
         look.solid(Shape().tube((x, y + .16, z), (x, ROOM_H, z), .004, .004, 6), (.08, .08, .08))
         shade = Shape().tube((x, y + .16, z), (x, y - .04, z), .035, .17, 28, caps=False)
         self.shade = look.solid(shade, (.93, .58, .27), 6, emit=.85)
         bulb = vizshape.addSphere(radius=.035, slices=14, stacks=10)
         bulb.setPosition([x, y, z])
         self.bulb = look.apply(bulb, 'surface', tint=(1.0, .86, .62), emit=6.0)
+        self.halo_gain = HALO
         # poświata wokół żarówki
         halo = Shape().rect((0, 0, 0), (1.0, 0.0, 0.0), UP, .34, .34, unit=True).node()
         halo.setPosition([x, y, z])
         halo.billboard(viz.BILLBOARD_VIEW)
         halo.disable(viz.DEPTH_TEST)
         self.halo = look.blend(look.apply(halo, 'halo', tint=(1.0, .80, .52), emit=HALO), 470,
+                               additive=True)
+
+    def _lantern(self, path):
+        """Papierowy lampion (chōchin) z żarówką w środku; napis zwrócony do uczestnika."""
+        look = self.look
+        x, y, z = LAMP_POS
+        lantern = add_model(path)
+        sx, sy, sz, cx, cy, cz = lantern.getBoundingBox(viz.ABS_GLOBAL)
+        k = LANTERN_H / sy
+        lantern.setScale([k, k, k])
+        # znak na papierze patrzy w modelu w stronę -Z: obracamy go do uczestnika (0, 0, 0)
+        to_user = norm((-x, 0.0, -z))
+        lantern.setEuler([math.degrees(math.atan2(-to_user[0], -to_user[2])), 0, 0])
+        lantern.setPosition([x - cx * k, y - cy * k, z - cz * k])
+        lantern.disable(viz.SHADOW_CASTING)      # żarówka jest w środku – papier nie może jej zasłonić
+        self.lantern = lantern
+        top = y + LANTERN_H * .5
+        look.solid(Shape().tube((x, top - .01, z), (x, ROOM_H, z), .004, .004, 6), (.08, .08, .08))
+        # klosz z kodu nie istnieje – zastępcze węzły, które zmienia update()
+        self.shade = self.bulb = None
+        self.halo_gain = HALO * .45          # papier rozprasza blask żarówki
+        halo = Shape().rect((0, 0, 0), (1.0, 0.0, 0.0), UP, .42, .42, unit=True).node()
+        halo.setPosition([x, y, z])
+        halo.billboard(viz.BILLBOARD_VIEW)
+        halo.disable(viz.DEPTH_TEST)
+        self.halo = look.blend(look.apply(halo, 'halo', tint=(1.0, .78, .50), emit=self.halo_gain), 470,
                                additive=True)
 
     def _air(self, rng):
@@ -2544,6 +3463,15 @@ class Studio(object):
         dust.disable(viz.CULL_FACE)
         self.dust = self.look.blend(self.look.apply(dust, 'dust'), 480, additive=True)
 
+    def _spare_canvases_code(self):
+        look = self.look
+        lean1 = Frame((ROOM_X - .14, .62, 2.35), (-1, 0, -.25), 12.0)
+        lean2 = Frame((ROOM_X - .22, .50, 2.05), (-1, 0, .1), 16.0)
+        for frame, w, h, tone in ((lean1, .95, 1.22, (.86, .83, .77)), (lean2, .70, .98, PAPER)):
+            look.solid(Shape().box(frame.point(0, 0, 0), frame.r, frame.u, frame.n, w, h, .025),
+                       tone, 4)
+            look.cast_rect(frame.point(0, 0, 0), frame.r, frame.u, w * .5, h * .5)
+
     def _props(self, rng):
         look = self.look
         X, Y, Z = (1.0, 0.0, 0.0), UP, (0.0, 0.0, 1.0)
@@ -2559,6 +3487,7 @@ class Studio(object):
             lean = (.035 * math.cos(a), .0, .035 * math.sin(a))
             base = (cx + .010 * math.cos(a), top + .02, cz + .010 * math.sin(a))
             tip = add(add(base, lean, 1.6), UP, .27 + .03 * k)
+            look.cast_capsule(base, tip, .005)
             look.solid(Shape().tube(base, tip, .005, .0045, 6),
                        ((.55, .16, .14), (.16, .25, .42), WOOD, (.20, .34, .26))[k])
             look.solid(Shape().tube(tip, add(tip, norm(sub(tip, base)), .03), .006, .002, 6),
@@ -2566,13 +3495,41 @@ class Studio(object):
         # złożona szmatka
         look.solid(Shape().box((j.o[0] - .14, top + .012, j.o[2] + .10), norm((1, 0, .4)), Y,
                                norm((-.4, 0, 1)), .14, .022, .10), (.78, .74, .66), 4)
+        look.cast_rect((j.o[0] - .14, top + .016, j.o[2] + .10), (1, 0, .4), (-.4, 0, 1), .07, .05)
         # czyste płótna oparte o prawą ścianę
-        lean1 = Frame((ROOM_X - .14, .62, 2.35), (-1, 0, -.25), 12.0)
-        lean2 = Frame((ROOM_X - .22, .50, 2.05), (-1, 0, .1), 16.0)
-        for frame, w, h, tone in ((lean1, .95, 1.22, (.86, .83, .77)), (lean2, .70, .98, PAPER)):
-            look.solid(Shape().box(frame.point(0, 0, 0), frame.r, frame.u, frame.n, w, h, .025),
-                       tone, 4)
-            look.cast_rect(frame.point(0, 0, 0), frame.r, frame.u, w * .5, h * .5)
+        path = os.path.join(HERE, SPARE_CANVAS_MODEL) if SPARE_CANVAS_MODEL else None
+        if path and vizfx is not None and os.path.exists(path):
+            wall = ROOM_X - .03
+            plant = os.path.join(HERE, PLANT_MODEL) if PLANT_MODEL else None
+            if plant and os.path.exists(plant):
+                bamboo = add_model(plant)
+                sx, sy, sz, cx, cy, cz = bamboo.getBoundingBox(viz.ABS_GLOBAL)
+                k = PLANT_H / sy
+                bamboo.setScale([k, k, k])
+                bamboo.setEuler([PLANT_YAW, 0, 0])
+                sx, sy, sz, cx, cy, cz = bamboo.getBoundingBox(viz.ABS_GLOBAL)
+                bamboo.setPosition([PLANT_POS[0] - cx, -(cy - sy * .5), PLANT_POS[1] - cz])
+                px, pz = PLANT_POS
+                look.cast_capsule((px, .12, pz), (px, .20, pz), .11)      # koszyk
+                look.occlude((px, .10, pz), .13)
+            for (z, turn), tilt, k, upright, gap in SPARE_CANVASES:
+                face = norm((-1.0, 0.0, turn))
+                c = add_model(path)
+                c.setScale([k, k, k])
+                # przód modelu patrzy w -Z; pitch odchyla górę do tyłu, roll 90° stawia płótno pionowo
+                c.setEuler([math.degrees(math.atan2(-face[0], -face[2])), tilt, 90.0 if upright else 0.0])
+                sx, sy, sz, cx, cy, cz = c.getBoundingBox(viz.ABS_GLOBAL)
+                # dolna krawędź na podłodze, górna oparta o ścianę (albo o płótno za nim)
+                c.setPosition([wall - gap - (cx + sx * .5), -(cy - sy * .5), z - cz])
+                # cień: prostokąt w środku grubości płótna
+                f = Frame((wall - gap - sx * .5, sy * .5, z), face, tilt)
+                hw, hh = (.44, .65) if upright else (.65, .44)
+                look.cast_rect(f.o, f.r, f.u, hw * k, hh * k)
+                look.occlude(f.point(0, -hh * k * .8, -.05), .16)
+        else:
+            if path:
+                print('PŁÓTNA: brak vizfx albo pliku %s – płótna z kodu' % path)
+            self._spare_canvases_code()
         # półka z farbami na ścianie na wprost, po prawej
         shelf = Shape().box((1.55, 1.52, ROOM_Z1 - .10), X, Y, Z, .90, .028, .20)
         look.solid(shelf, WOOD_DARK, 3)
@@ -2595,9 +3552,12 @@ class Studio(object):
         # lampa jaśnieje łagodnie (0,3 s) i jeszcze łagodniej wraca (ok. 2 s)
         self.pulse += dt
         k = 1.0 + .16 * smoothstep(0.0, .3, self.pulse) * (1.0 - smoothstep(.3, 2.3, self.pulse))
-        self.look.lamp_color.set([c * k for c in LAMP_COLOR])
-        self.halo.setUniformFloat('emit', HALO * k)
+        self.look.set_lamp(k)
+        self.halo.setUniformFloat('emit', self.halo_gain * k)
         self.look.glow.set(list(glows))
+        if self.room_lights:
+            for light, g in zip(self.room_lights, glows):
+                light.setIntensity(ROOM_WORK * g)
         # woda: kręgi rozchodzą się od pędzla, a farba wiruje razem z wodą
         # (rozpędza się od mieszania i powoli zwalnia, gdy pędzel stanie)
         water = self.stations[2]
@@ -2612,7 +3572,10 @@ class Studio(object):
             self.brush_angle = angle
             self.spin += (stirring - self.spin) * min(1.0, dt * (.9 if stirring else .35))
             self.swirl += self.spin * dt * .5
-        self.water.setUniformFloat('tintAmt', .95 * water.progress())
+        self.water.setUniformFloat('tintAmt', WASH_MAX * water.progress())
+        # włosie płukanego pędzla: najpierw fioletowe od farby, z płukaniem coraz czystsze
+        water.bristle.setUniformFloat('tint', list(_mix(MIX_VIOLET, (.9, .9, .85),
+                                                        smoothstep(0.0, .8, water.progress()))))
         self.water.setUniformFloat('ripple', clamp(.10 + water.drive * .30) * water.gain)
         self.water.setUniformFloat('stir', [rel[0], rel[1], self.swirl])
 
@@ -2637,8 +3600,8 @@ INTRO = [
            'Zauważ to i łagodnie wróć do dźwięku.'),
 ]
 MSG_ORIENT = ('Rozejrzyj się spokojnie.\n'
-              'Cztery miejsca odezwą się po kolei: płótno,\n'
-              'szkicownik, słoik z wodą i paleta.')
+              'Cztery miejsca odezwą się po kolei: szkicownik,\n'
+              'paleta, płótno i słoik z wodą.')
 MSG_PREVIEW = ('%s\n'
                'Zauważ, skąd dochodzi ten dźwięk.')
 PLACES = ['Płótno – pędzel.', 'Szkicownik – ołówek.', 'Słoik – woda.', 'Paleta – szpachelka.']
@@ -2685,18 +3648,18 @@ class Experience(object):
         self.reticle.color(1.0, .9, .75)
         self.reticle.setScale([.016] * 3)
         self.reticle.drawOrder(520, bin=viz.BIN_TRANSPARENT)
-        # napisy na ścianie nad sztalugą: jasna czcionka na ciemnym, półprzezroczystym tle
-        z = ROOM_Z1 - .05
+        # napisy przed sztalugą, nad płótnem: jasna czcionka na ciemnym, półprzezroczystym tle
+        z, k = TEXT_Z, TEXT_SCALE
         self.board = viz.addTexQuad()
         self.board.disable([viz.LIGHTING, viz.DEPTH_WRITE])
         self.board.color(.03, .028, .03)
         self.board.alpha(.62)
         self.board.drawOrder(500, bin=viz.BIN_TRANSPARENT)
-        self.board.setScale([2.75, .78, 1])
-        self.board.setPosition([0, 2.33, z])
-        self.title = text3d(TITLE, [0, 2.57, z - .02], .105, (.96, .88, .72), FONT_TITLE)
-        self.text = text3d('', [0, 2.39, z - .02], .068, (.97, .94, .86), FONT_BODY)
-        self.hint = text3d('', [0, 2.04, z - .02], .046, (.78, .78, .80), FONT_BODY)
+        self.board.setScale([2.75 * k, .78 * k, 1])
+        self.board.setPosition([0, TEXT_Y, z])
+        self.title = text3d(TITLE, [0, TEXT_Y + .24 * k, z - .01], .105 * k, (.96, .88, .72), FONT_TITLE)
+        self.text = text3d('', [0, TEXT_Y + .06 * k, z - .01], .068 * k, (.97, .94, .86), FONT_BODY)
+        self.hint = text3d('', [0, TEXT_Y - .29 * k, z - .01], .046 * k, (.78, .78, .80), FONT_BODY)
         for node in (self.title, self.text, self.hint):
             node.drawOrder(510, bin=viz.BIN_TRANSPARENT)
         self.show_text = True
@@ -2735,7 +3698,7 @@ class Experience(object):
         """Które miejsce odzywa się na chwilę w etapie orientacji (albo None)."""
         k = (e - T_ORIENT - ORIENT_TEXT_S) / PREVIEW_S
         if 0 <= k < 4 and k % 1.0 < (PREVIEW_S - 1.0) / PREVIEW_S:
-            return int(k)
+            return ORDER[int(k)]
         return None
 
     def time_left(self, e, i):
@@ -2744,6 +3707,7 @@ class Experience(object):
         slot = GUIDED_S - FADE_OUT_S
         if e >= T_CHOICE:
             return None
+        i = ORDER.index(i)                      # miejsce w kolejności kotwic
         if e >= T_EXERCISE:
             return clamp(T_EXERCISE + i * GUIDED_S + slot - e, 0.0, slot)
         ends = T_ORIENT + ORIENT_TEXT_S + (i + 1) * PREVIEW_S - 1.0
@@ -2755,7 +3719,7 @@ class Experience(object):
             return self.preview_index(e)
         if phase == 2:
             k = (e - T_EXERCISE) / GUIDED_S
-            return int(k) if (k % 1.0) * GUIDED_S < GUIDED_S - FADE_OUT_S else None
+            return ORDER[int(k)] if (k % 1.0) * GUIDED_S < GUIDED_S - FADE_OUT_S else None
         if phase == 3:
             return self.choice
         return None
@@ -2859,7 +3823,7 @@ class Experience(object):
             k = (e - T_EXERCISE) / GUIDED_S
             local = (k % 1.0) * GUIDED_S
             if local < 8.0:
-                return ANCHORS[int(k)]
+                return ANCHORS[ORDER[int(k)]]
             return MSG_LISTEN if local < 20.0 else MSG_CHECK
         if phase == 3:
             return MSG_CHOOSE if self.choice is None else MSG_CHOSEN % self.stations[self.choice].label
@@ -2891,7 +3855,7 @@ class Experience(object):
                 self.text.message(message)
                 self.hint.message(hint)
                 self.title.visible(self.show_text and lobby)
-                self.text.setPosition([0, 2.30 if lobby else 2.39, ROOM_Z1 - .07])
+                self.text.setPosition([0, TEXT_Y + (-.03 if lobby else .06) * TEXT_SCALE, TEXT_Z - .01])
         else:
             self.text_alpha = min(1.0, self.text_alpha + dt / .8)
         alpha = smoothstep(0.0, 1.0, self.text_alpha)
