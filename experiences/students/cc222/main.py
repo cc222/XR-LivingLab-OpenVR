@@ -8,7 +8,9 @@
 # Zmodyfikowano 2026-12-10: proceduralne obrazy, ćwiczenie „Powrót do kotwicy”.
 # Zmodyfikowano 2026-12-11: lot szybowcem sterowanym wzrokiem nad nieskończoną
 # krainą z szumu Perlina: biomy, miasta z wieżowcami, wsie, mosty, wyspy
-# w chmurach; teren w stylu low-poly jako element artystyczny; szklany kokpit;
+# w chmurach; teren w stylu low-poly i land art (wzory w zbożu, ryty naskalne,
+# piasek zen, wzory w śniegu, kamienne kręgi, labirynty, tulipany, figury kredowe,
+# wstęgi, lampiony) jako element artystyczny; szklany kokpit;
 # lot włączany i wyłączany SPACJĄ; ćwiczenie inspirowane „Blisko–daleko” (nr 3).
 """Lot uwagi — wersja robocza 0.3 / WorldViz Vizard 8 / Windows.
 
@@ -129,6 +131,15 @@ class ControllerButtons:
 # wpisz liczbę wypisaną w konsoli: FIXED_SEED = 123456.
 FIXED_SEED = None
 SEED = FIXED_SEED if FIXED_SEED is not None else random.SystemRandom().randrange(1, 1000000)
+# Ile „ludzkiej ręki” w krajobrazie (wybór suwakiem przed startem).
+ART_LEVELS = [
+    'Sam teren',
+    'Wsie i mosty',
+    'Land art: kamienie, ryty, wzory w zbożu',
+    'Miasta z wieżowcami',
+    'Sztuka ludzka: labirynty, tulipany, figury',
+]
+DEFAULT_ART_LEVEL = 3
 SESSION_SECONDS = 300.0
 CRUISE_SPEED = 9.0          # m/s – celowo wolno (szybowiec, nie myśliwiec)
 ACCELERATION = 1.8          # m/s² – łagodny start
@@ -448,6 +459,7 @@ class Chunk(object):
         self.detail = None
         self.obstacles = []
         self.features = []          # do testów: 'city', 'village', 'bridge'…
+        self.clear_zones = []       # (x, z, r): tu nie rosną drzewa (land art)
         self.H = {}
         self.ny = {}
 
@@ -464,6 +476,7 @@ class Landscape(object):
         self.hcache, self.ccache = {}, {}
         self.chunks = {}
         self.job = None
+        self.art_level = DEFAULT_ART_LEVEL
         viz.clearcolor(*HORIZON)
         viz.MainScene.fogColor(HORIZON)
         viz.MainScene.fog(450, 1650)     # mgła liniowa: start, koniec
@@ -643,6 +656,15 @@ class Landscape(object):
     def load_all_now(self):
         self.stream(budget=1e9)
 
+    def rebuild(self, level):
+        # Nowy poziom sztuki: ten sam teren (to samo ziarno), inna zabudowa.
+        self.art_level = level
+        for ch in self.chunks.values():
+            ch.root.remove()
+        self.chunks.clear()
+        self.job = None
+        self.load_all_now()
+
     def stream(self, budget=GEN_BUDGET):
         vx, vy, vz = viz.MainView.getPosition()
         ci, cj = int(math.floor(vx / CHUNK_SIZE)), int(math.floor(vz / CHUNK_SIZE))
@@ -731,16 +753,20 @@ class Landscape(object):
         node.setParent(ch.root)
         yield
         rng = random.Random((SEED * 1000003 + i * 92821 + j * 68917) & 0xffffffff)
-        batch = MeshBatch()
-        self.build_structures(ch, rng, batch)
+        batch, decals = MeshBatch(), MeshBatch()
+        self.build_structures(ch, rng, batch, decals)
         node = batch.build()
         if node is not None:
+            node.setParent(ch.root)
+        node = decals.build()
+        if node is not None:
+            node.zoffset(-2, -4)           # wzory leżą na terenie bez migotania
             node.setParent(ch.root)
         self.chunks[key] = ch
 
     # --- zabudowa i formy ---
 
-    def build_structures(self, ch, rng, batch):
+    def build_structures(self, ch, rng, batch, decals):
         S = CHUNK_SIZE
         cx, cz = ch.x0 + S / 2, ch.z0 + S / 2
         clim = self.climate(cx, cz)
@@ -752,17 +778,22 @@ class Landscape(object):
         hs = [ch.H[a, b] for a in range(q, 3 * q + 1) for b in range(q, 3 * q + 1)]
         flat, low = max(hs) - min(hs), min(hs)
         land_ok = low > 3 and mtn < .3
+        lvl = self.art_level
         r = rng.random()
-        if land_ok and flat < 22 and dom in ('meadow', 'savanna', 'sakura') and r < .07:
+        city = land_ok and flat < 22 and dom in ('meadow', 'savanna', 'sakura') and r < .07
+        if city and lvl >= 3:
             self.build_city(ch, rng, batch, cx, cz, dom)
             ch.features.append(('city', cx, cz))
-        elif land_ok and flat < 35 and r < .25:
+        elif land_ok and flat < 35 and r < .25 and lvl >= 1:
             self.build_village(ch, rng, batch, cx, cz, dom)
             ch.features.append(('village', cx, cz))
-        self.build_bridge(ch, rng, batch)
+        if lvl >= 1:
+            self.build_bridge(ch, rng, batch)
         if dom == 'desert' and mtn < .5 and rng.random() < .45:
-            self.build_mesas(ch, rng, batch)
-        if rng.random() < .025:
+            self.build_mesas(ch, rng, batch, decals)
+        if lvl >= 2:
+            self.build_land_art(ch, rng, batch, decals, dom, flat, low)
+        if rng.random() < .025 and lvl >= 2:
             self.build_sky_island(ch, rng, batch, max(ch.H.values()))
         if rng.random() < .35:
             self.build_cloud(ch, rng, batch)
@@ -929,7 +960,7 @@ class Landscape(object):
             top = deck + (32 if span > 70 else 3)
             ch.obstacles.append((px - 8, px + 8, pz - 8, pz + 8, top))
 
-    def build_mesas(self, ch, rng, batch):
+    def build_mesas(self, ch, rng, batch, decals):
         for k in range(rng.randint(1, 4)):
             x = ch.x0 + rng.uniform(30, CHUNK_SIZE - 30)
             z = ch.z0 + rng.uniform(30, CHUNK_SIZE - 30)
@@ -943,6 +974,9 @@ class Landscape(object):
                 batch.shaded_box((x, y + th / 2, z), (2 * r * f, th, 2 * r * f * rng.uniform(.7, 1.1)), c)
                 y += th
             ch.obstacles.append((x - r, x + r, z - r, z + r, y))
+            if rng.random() < .6 and self.art_level >= 2:
+                self.zen_rings(ch, decals, x, z, r * 1.1)
+                ch.features.append(('zen', x, z))
 
     def build_sky_island(self, ch, rng, batch, ground_max):
         x = ch.x0 + CHUNK_SIZE / 2
@@ -972,6 +1006,523 @@ class Landscape(object):
             r = rng.uniform(14, 30)
             batch.blob((x + rng.uniform(-35, 35), y + rng.uniform(-3, 4), z + rng.uniform(-25, 25)),
                        r * 1.4, r * .55, r, (1, 1, 1), (.80, .84, .90), slices=7, stacks=4, lit=False)
+
+    # --- land art: wzory wpisane w krajobraz ---
+
+    def mesh_h(self, x, z):
+        """Wysokość dokładnie na trójkątach siatki terenu (zgodna z rysowanym terenem)."""
+        fx, fz = x / GRID, z / GRID
+        gi, gj = int(math.floor(fx)), int(math.floor(fz))
+        u, v = fx - gi, fz - gj
+        i, j = gi // CHUNK_CELLS, gj // CHUNK_CELLS
+        h00, h10 = self.grid_height(gi, gj), self.grid_height(gi + 1, gj)
+        h01, h11 = self.grid_height(gi, gj + 1), self.grid_height(gi + 1, gj + 1)
+        if (gi + gj + i + j) % 2:
+            if u >= v:
+                return h00 + (h10 - h00) * u + (h11 - h10) * v
+            return h00 + (h11 - h01) * u + (h01 - h00) * v
+        if u + v <= 1:
+            return h00 + (h10 - h00) * u + (h01 - h00) * v
+        return h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v)
+
+    def normal_at(self, x, z, e=4.0):
+        dx = (self.terrain_h(x + e, z) - self.terrain_h(x - e, z)) / (2 * e)
+        dz = (self.terrain_h(x, z + e) - self.terrain_h(x, z - e)) / (2 * e)
+        l = math.sqrt(dx * dx + 1 + dz * dz)
+        return (-dx / l, 1 / l, -dz / l)
+
+    def base_color(self, x, z):
+        h = self.terrain_h(x, z)
+        return self.ground_color(x, z, h, self.normal_at(x, z)[1], self.climate(x, z))
+
+    def decal_point(self, x, z, lift=.3):
+        return (x, self.mesh_h(x, z) + lift, z)
+
+    def decal_line(self, batch, pts, width, color):
+        """Pas o danej szerokości ułożony na terenie wzdłuż łamanej (x, z)."""
+        dense = []
+        for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+            n = max(1, int(math.hypot(x1 - x0, z1 - z0) / 4.0))
+            for k in range(n):
+                dense.append((x0 + (x1 - x0) * k / n, z0 + (z1 - z0) * k / n))
+        dense.append(pts[-1])
+        prev = None
+        for k, (x, z) in enumerate(dense):
+            a, b = dense[max(0, k - 1)], dense[min(len(dense) - 1, k + 1)]
+            dx, dz = b[0] - a[0], b[1] - a[1]
+            l = math.hypot(dx, dz) or 1.0
+            nx, nz = -dz / l * width / 2, dx / l * width / 2
+            L, R = self.decal_point(x + nx, z + nz), self.decal_point(x - nx, z - nz)
+            col = shade(color, self.normal_at(x, z))
+            if prev:
+                batch.tri(prev[0], prev[1], R, prev[2], prev[2], col)
+                batch.tri(prev[0], R, L, prev[2], col, col)
+            prev = (L, R, col)
+
+    def decal_ring(self, batch, cx, cz, r, width, color, a0=0.0, a1=math.tau):
+        n = max(12, int(abs(a1 - a0) * r / 4.0))
+        pts = [(cx + r * math.cos(a0 + (a1 - a0) * k / n), cz + r * math.sin(a0 + (a1 - a0) * k / n))
+               for k in range(n + 1)]
+        self.decal_line(batch, pts, width, color)
+
+    def decal_disk(self, batch, cx, cz, r, color):
+        rings, segs = max(1, int(r / 5.0)), max(12, int(math.tau * r / 5.0))
+        grid = [[self.decal_point(cx, cz)]]
+        cols = [[shade(color, self.normal_at(cx, cz))]]
+        for k in range(1, rings + 1):
+            rr = r * k / rings
+            row, crow = [], []
+            for s in range(segs):
+                a = math.tau * s / segs
+                x, z = cx + rr * math.cos(a), cz + rr * math.sin(a)
+                row.append(self.decal_point(x, z))
+                crow.append(shade(color, self.normal_at(x, z)))
+            grid.append(row); cols.append(crow)
+        for s in range(segs):
+            t = (s + 1) % segs
+            batch.tri(grid[0][0], grid[1][s], grid[1][t], cols[0][0], cols[1][s], cols[1][t])
+            for k in range(1, rings):
+                a, b, c, d = grid[k][s], grid[k][t], grid[k + 1][t], grid[k + 1][s]
+                ca, cb, cc, cd = cols[k][s], cols[k][t], cols[k + 1][t], cols[k + 1][s]
+                batch.tri(a, b, c, ca, cb, cc)
+                batch.tri(a, c, d, ca, cc, cd)
+
+    def spiral_points(self, cx, cz, r0, r1, turns, a0=0.0, step=4.0):
+        pts, a, total = [], 0.0, turns * math.tau
+        while a <= total:
+            r = r0 + (r1 - r0) * a / total
+            pts.append((cx + r * math.cos(a + a0), cz + r * math.sin(a + a0)))
+            a += step / max(r, 2.0)
+        return pts
+
+    def flat_spot(self, ch, rng, margin, max_slope_ny, h_lo, h_hi, tries=12):
+        """Losowe miejsce we fragmencie: płaskie, w zakresie wysokości, bez zabudowy."""
+        for k in range(tries):
+            x = ch.x0 + rng.uniform(margin, CHUNK_SIZE - margin)
+            z = ch.z0 + rng.uniform(margin, CHUNK_SIZE - margin)
+            h = self.terrain_h(x, z)
+            if not (h_lo < h < h_hi):
+                continue
+            ok = True
+            for dx, dz in ((0, 0), (margin * .7, 0), (-margin * .7, 0), (0, margin * .7), (0, -margin * .7)):
+                if self.normal_at(x + dx, z + dz)[1] < max_slope_ny or self.terrain_h(x + dx, z + dz) < h_lo:
+                    ok = False
+                    break
+            if ok and not any(x0 - margin <= x <= x1 + margin and z0 - margin <= z <= z1 + margin
+                              for x0, x1, z0, z1, top in ch.obstacles):
+                return x, z
+        return None
+
+    def crop_circle(self, ch, rng, decals, x, z):
+        # Wzór w zbożu: położone (jaśniejsze) kłosy tworzą geometryczny rysunek.
+        base = self.base_color(x, z)
+        laid = mix(base, (.96, .90, .62), .55)
+        dark = mix(base, (.30, .34, .16), .35)
+        R = rng.uniform(35, 60)
+        style = rng.choice(['pierscienie', 'spirala', 'triskelion', 'kwiat'])
+        if style == 'pierscienie':
+            self.decal_disk(decals, x, z, R * .18, laid)
+            self.decal_ring(decals, x, z, R * .38, R * .06, laid)
+            self.decal_ring(decals, x, z, R * .62, R * .03, laid)
+            self.decal_ring(decals, x, z, R, R * .05, laid)
+            n = rng.randint(3, 6)
+            a0 = rng.uniform(0, math.tau)
+            for k in range(n):
+                a = a0 + math.tau * k / n
+                sx, sz = x + R * 1.25 * math.cos(a), z + R * 1.25 * math.sin(a)
+                self.decal_line(decals, [(x + R * math.cos(a), z + R * math.sin(a)), (sx, sz)], R * .03, laid)
+                self.decal_disk(decals, sx, sz, R * .1, laid)
+        elif style == 'spirala':
+            n = 14
+            for k in range(n):
+                t = k / float(n - 1)
+                a = t * 3.2 * math.pi
+                d = R * .15 + R * .95 * t
+                self.decal_disk(decals, x + d * math.cos(a), z + d * math.sin(a), R * (.17 - .12 * t), laid)
+        elif style == 'triskelion':
+            self.decal_disk(decals, x, z, R * .1, laid)
+            for k in range(3):
+                self.decal_line(decals, self.spiral_points(x, z, R * .1, R, 1.1, k * math.tau / 3), R * .07, laid)
+            self.decal_ring(decals, x, z, R * 1.1, R * .03, dark)
+        else:
+            # „Kwiat życia”: siedem przenikających się okręgów.
+            r = R * .45
+            self.decal_ring(decals, x, z, r, R * .03, laid)
+            for k in range(6):
+                a = math.tau * k / 6
+                self.decal_ring(decals, x + r * math.cos(a), z + r * math.sin(a), r, R * .03, laid)
+            self.decal_ring(decals, x, z, 2 * r, R * .05, laid)
+        ch.clear_zones.append((x, z, R * 1.4))
+
+    def hay_bales(self, ch, rng, batch, x, z):
+        # Okrągłe bele siana ułożone w spiralę (lub krąg) na skoszonej łące.
+        if rng.random() < .5:
+            pts = self.spiral_points(x, z, 6, rng.uniform(30, 45), rng.uniform(2.0, 3.0), rng.uniform(0, math.tau), 5.5)
+        else:
+            R = rng.uniform(18, 30)
+            pts = [(x + R * math.cos(a), z + R * math.sin(a)) for a in
+                   [math.tau * k / int(R * 1.2) for k in range(int(R * 1.2))]]
+        hay, end = (.86, .74, .42), (.93, .84, .56)
+        for k, (bx, bz) in enumerate(pts):
+            nxt = pts[min(k + 1, len(pts) - 1)]
+            yaw = math.atan2(nxt[0] - bx, nxt[1] - bz)
+            ux, uz = math.cos(yaw), -math.sin(yaw)               # oś beli w poprzek linii
+            wx, wz = uz, -ux
+            g = self.mesh_h(bx, bz)
+            r, hl = .75, .6
+            def rim(a, sgn):
+                return (bx + sgn * ux * hl + wx * r * math.cos(a), g + r + r * math.sin(a),
+                        bz + sgn * uz * hl + wz * r * math.cos(a))
+            c1, c2 = (bx + ux * hl, g + r, bz + uz * hl), (bx - ux * hl, g + r, bz - uz * hl)
+            for s in range(8):
+                a0, a1 = math.tau * s / 8, math.tau * (s + 1) / 8
+                q0, q1, q2, q3 = rim(a0, 1), rim(a1, 1), rim(a1, -1), rim(a0, -1)
+                batch.shaded_tri(q0, q1, q2, hay); batch.shaded_tri(q0, q2, q3, hay)
+                batch.shaded_tri(c1, q0, q1, end); batch.shaded_tri(c2, q3, q2, end)
+        ch.clear_zones.append((x, z, 50))
+
+    def petroglyphs(self, ch, rng, decals):
+        # Ryty naskalne na stromym zboczu: spirale, słońca, zygzaki, postacie.
+        spots = []
+        for a in range(2, CHUNK_CELLS - 1, 2):
+            for b in range(2, CHUNK_CELLS - 1, 2):
+                if ch.ny.get((a, b), 1) < .72 and ch.H[a, b] > 40:
+                    spots.append((ch.x0 + a * GRID, ch.z0 + b * GRID))
+        if not spots:
+            return
+        rng.shuffle(spots)
+        for x, z in spots[:rng.randint(1, 3)]:
+            base = self.base_color(x, z)
+            groove = mix(base, (.18, .13, .10), .55)
+            S = rng.uniform(10, 22)
+            motif = rng.choice(['spirala', 'slonce', 'zygzak', 'postac', 'kregi'])
+            ch.features.append(('petro', x, z))
+            if motif == 'spirala':
+                self.decal_line(decals, self.spiral_points(x, z, 1.0, S, 3.0, rng.uniform(0, 6), 2.0), S * .07, groove)
+            elif motif == 'slonce':
+                self.decal_ring(decals, x, z, S * .45, S * .08, groove)
+                for k in range(12):
+                    a = math.tau * k / 12
+                    self.decal_line(decals, [(x + S * .6 * math.cos(a), z + S * .6 * math.sin(a)),
+                                             (x + S * math.cos(a), z + S * math.sin(a))], S * .06, groove)
+            elif motif == 'zygzak':
+                for row in range(3):
+                    pts = [(x - S + k * S / 4, z - S * .5 + row * S * .5 + (S * .18 if k % 2 else -S * .18)) for k in range(9)]
+                    self.decal_line(decals, pts, S * .06, groove)
+            elif motif == 'postac':
+                # Prosta postać z łukiem i zwierzę – motywy znane z ryt naskalnych.
+                self.decal_ring(decals, x, z + S * .8, S * .15, S * .06, groove)
+                self.decal_line(decals, [(x, z + S * .65), (x, z - S * .1)], S * .07, groove)
+                self.decal_line(decals, [(x - S * .4, z + S * .1), (x, z + S * .45), (x + S * .4, z + S * .1)], S * .06, groove)
+                self.decal_line(decals, [(x - S * .3, z - S * .7), (x, z - S * .1), (x + S * .3, z - S * .7)], S * .06, groove)
+                ax = x + S * 1.4
+                self.decal_line(decals, [(ax - S * .6, z), (ax + S * .5, z), (ax + S * .7, z + S * .3)], S * .07, groove)
+                for lx in (ax - S * .5, ax - S * .3, ax + S * .25, ax + S * .45):
+                    self.decal_line(decals, [(lx, z), (lx, z - S * .5)], S * .05, groove)
+                self.decal_line(decals, [(ax + S * .6, z + S * .3), (ax + S * .5, z + S * .7), (ax + S * .3, z + S * .9)], S * .04, groove)
+            else:
+                for k in range(4):
+                    self.decal_ring(decals, x, z, S * (.25 + .25 * k), S * .06, groove)
+                self.decal_disk(decals, x, z, S * .1, groove)
+
+    def zen_rings(self, ch, decals, x, z, r):
+        # Grabiony piasek wokół ostańca – jak w ogrodzie zen.
+        base = self.base_color(x + r + 6, z)
+        light, dark = mix(base, (1, .95, .82), .35), mix(base, (.55, .40, .28), .25)
+        for k in range(7):
+            self.decal_ring(decals, x, z, r + 4 + k * 3.2, 1.3, light if k % 2 else dark)
+
+    def snow_art(self, ch, rng, decals, x, z):
+        # Wzór wydeptany w śniegu: płatek śniegu i heksagony.
+        line = (.70, .77, .86)
+        R = rng.uniform(30, 55)
+        rot = rng.uniform(0, math.tau)
+        for ring in (.35, .7):
+            pts = [(x + R * ring * math.cos(rot + math.tau * k / 6), z + R * ring * math.sin(rot + math.tau * k / 6)) for k in range(7)]
+            self.decal_line(decals, pts, 1.6, line)
+        for k in range(6):
+            a = rot + math.tau * k / 6
+            ca, sa = math.cos(a), math.sin(a)
+            self.decal_line(decals, [(x, z), (x + R * ca, z + R * sa)], 1.8, line)
+            for t, l in ((.45, .28), (.7, .2), (.88, .12)):
+                px, pz = x + R * t * ca, z + R * t * sa
+                for sgn in (-1, 1):
+                    b = a + sgn * math.pi / 3
+                    self.decal_line(decals, [(px, pz), (px + R * l * math.cos(b), pz + R * l * math.sin(b))], 1.4, line)
+        ch.clear_zones.append((x, z, R * 1.1))
+
+    def stone_spiral(self, ch, rng, batch, x, z):
+        # Spirala z kamieni ułożona na plaży.
+        R = rng.uniform(14, 22)
+        ch.clear_zones.append((x, z, R + 4))
+        for k, (sx, sz) in enumerate(self.spiral_points(x, z, 2, R, 2.5, rng.uniform(0, 6), 2.2)):
+            g = self.mesh_h(sx, sz)
+            s = rng.uniform(.5, .9)
+            c = rng.choice([(.62, .62, .60), (.52, .50, .48), (.72, .70, .66)])
+            batch.shaded_box((sx, g + s * .3, sz), (s * 1.3, s * .7, s), c)
+
+    def stone_circle(self, ch, rng, batch, x, z):
+        # Krąg z pionowych głazów na wzgórzu.
+        R, n = rng.uniform(10, 16), rng.randint(12, 18)
+        c = (.60, .58, .54)
+        for k in range(n):
+            a = math.tau * k / n
+            sx, sz = x + R * math.cos(a), z + R * math.sin(a)
+            g = self.mesh_h(sx, sz)
+            h = rng.uniform(3.5, 5.5)
+            batch.shaded_box((sx, g + h / 2 - .5, sz), (rng.uniform(1.2, 1.8), h, rng.uniform(.8, 1.1)), mix(c, (.4, .4, .38), rng.random() * .5))
+        g = self.mesh_h(x, z)
+        batch.shaded_box((x, g + .5, z), (2.5, 1.2, 1.5), (.55, .53, .50))
+        ch.clear_zones.append((x, z, R + 4))
+        ch.obstacles.append((x - R - 1, x + R + 1, z - R - 1, z + R + 1, self.terrain_h(x, z) + 6))
+
+    def cairns(self, ch, rng, batch):
+        # Kopczyki z balansujących kamieni na grzbietach gór.
+        for k in range(rng.randint(2, 5)):
+            x = ch.x0 + rng.uniform(10, CHUNK_SIZE - 10)
+            z = ch.z0 + rng.uniform(10, CHUNK_SIZE - 10)
+            g = self.mesh_h(x, z)
+            if g < 30:
+                continue
+            y, s = g - .3, rng.uniform(1.6, 2.4)
+            for level in range(rng.randint(4, 7)):
+                th = s * .45
+                batch.shaded_box((x + rng.uniform(-.15, .15) * s, y + th / 2, z + rng.uniform(-.15, .15) * s),
+                                 (s * 1.6, th, s * 1.2), mix((.58, .56, .52), (.42, .40, .38), rng.random()))
+                y += th
+                s *= .8
+
+    def hedge_maze(self, ch, rng, batch, decals, x, z):
+        # Labirynt z żywopłotu (losowy, generowany przeszukiwaniem w głąb).
+        n, cell = rng.choice([9, 11, 13]), 4.0
+        half = n * cell / 2
+        rot = rng.uniform(0, math.pi / 2)
+        ca, sa = math.cos(rot), math.sin(rot)
+        def P(u, v):
+            return (x + u * ca - v * sa, z + u * sa + v * ca)
+        walls = set()
+        for i in range(n + 1):
+            for j in range(n):
+                walls.add(('v', i, j))
+                walls.add(('h', j, i))
+        seen, stack = {(0, 0)}, [(0, 0)]
+        while stack:
+            i, j = stack[-1]
+            nbrs = [(di, dj) for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                    if 0 <= i + di < n and 0 <= j + dj < n and (i + di, j + dj) not in seen]
+            if not nbrs:
+                stack.pop()
+                continue
+            di, dj = rng.choice(nbrs)
+            if di:
+                walls.discard(('v', max(i, i + di), j))
+            else:
+                walls.discard(('h', i, max(j, j + dj)))
+            seen.add((i + di, j + dj))
+            stack.append((i + di, j + dj))
+        walls.discard(('v', 0, n // 2)); walls.discard(('v', n, n // 2))   # wejście i wyjście
+        self.decal_disk(decals, x, z, half * 1.35, mix(self.base_color(x, z), (.84, .80, .66), .6))
+        hedge = (.20, .38, .19)
+        for kind, a, b in walls:
+            if kind == 'v':
+                p0, p1 = P(-half + a * cell, -half + b * cell), P(-half + a * cell, -half + (b + 1) * cell)
+            else:
+                p0, p1 = P(-half + a * cell, -half + b * cell), P(-half + (a + 1) * cell, -half + b * cell)
+            mx, mz = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2
+            g = min(self.mesh_h(*p0), self.mesh_h(*p1))
+            batch.beam((p0[0], g + 1.0, p0[1]), (p1[0], g + 1.0, p1[1]), .75, mix(hedge, (.3, .5, .25), rng.random() * .3))
+        ch.clear_zones.append((x, z, half * 1.5))
+
+    def tulip_field(self, ch, rng, decals, x, z):
+        # Pola tulipanów w kolorowych pasach.
+        colors = [(.86, .16, .18), (.98, .82, .18), (.95, .50, .68), (.97, .96, .92),
+                  (.56, .26, .62), (.98, .52, .16)]
+        rng.shuffle(colors)
+        L, W, sw = rng.uniform(70, 110), rng.uniform(40, 70), 5.0
+        rot = rng.uniform(0, math.pi)
+        ca, sa = math.cos(rot), math.sin(rot)
+        k = 0
+        v = -W / 2
+        while v < W / 2:
+            p0 = (x - L / 2 * ca - v * sa, z - L / 2 * sa + v * ca)
+            p1 = (x + L / 2 * ca - v * sa, z + L / 2 * sa + v * ca)
+            self.decal_line(decals, [p0, p1], sw - .8, colors[k % len(colors)])
+            v += sw
+            k += 1
+        ch.clear_zones.append((x, z, math.hypot(L, W) / 2 + 5))
+
+    def chalk_figure(self, ch, rng, decals):
+        # Biała figura wycięta w darni na zboczu (kreda pod trawą).
+        spots = []
+        for a in range(3, CHUNK_CELLS - 2, 2):
+            for b in range(3, CHUNK_CELLS - 2, 2):
+                if .78 < ch.ny.get((a, b), 1) < .94 and ch.H[a, b] > 15:
+                    spots.append((ch.x0 + a * GRID, ch.z0 + b * GRID))
+        if not spots:
+            return
+        x, z = rng.choice(spots)
+        chalk = (.96, .95, .90)
+        S = rng.uniform(22, 34)
+        w = S * .09
+        motif = rng.choice(['kon', 'olbrzym', 'oko', 'ptak'])
+        if motif == 'kon':
+            # Stylizowany koń z płynnych linii.
+            body = [(x - S, z), (x - S * .4, z + S * .25), (x + S * .4, z + S * .2), (x + S * .8, z + S * .55), (x + S * 1.1, z + S * .5)]
+            self.decal_line(decals, body, w, chalk)
+            self.decal_line(decals, [(x + S * .8, z + S * .55), (x + S * .95, z + S * .8)], w * .7, chalk)
+            self.decal_line(decals, [(x - S, z), (x - S * 1.3, z - S * .2)], w * .7, chalk)
+            for lx in (-S * .6, -S * .35, S * .2, S * .45):
+                self.decal_line(decals, [(x + lx, z + S * .1), (x + lx - S * .1, z - S * .45)], w * .7, chalk)
+        elif motif == 'olbrzym':
+            self.decal_ring(decals, x, z + S * .9, S * .18, w, chalk)
+            self.decal_line(decals, [(x - S * .35, z + S * .55), (x - S * .3, z - S * .3), (x + S * .3, z - S * .3), (x + S * .35, z + S * .55), (x - S * .35, z + S * .55)], w, chalk)
+            self.decal_line(decals, [(x - S * .25, z - S * .3), (x - S * .3, z - S)], w, chalk)
+            self.decal_line(decals, [(x + S * .25, z - S * .3), (x + S * .3, z - S)], w, chalk)
+            for sgn in (-1, 1):
+                self.decal_line(decals, [(x + sgn * S * .35, z + S * .5), (x + sgn * S * .6, z), (x + sgn * S * .65, z - S * .1)], w * .8, chalk)
+                self.decal_line(decals, [(x + sgn * S * .72, z + S * 1.1), (x + sgn * S * .72, z - S * 1.0)], w * .7, chalk)
+        elif motif == 'oko':
+            self.decal_line(decals, [(x - S, z)] + [(x + S * math.cos(math.pi - t * math.pi / 8), z + S * .45 * math.sin(math.pi - t * math.pi / 8)) for t in range(9)], w, chalk)
+            self.decal_line(decals, [(x - S, z)] + [(x + S * math.cos(math.pi - t * math.pi / 8), z - S * .45 * math.sin(math.pi - t * math.pi / 8)) for t in range(9)], w, chalk)
+            self.decal_ring(decals, x, z, S * .28, w, chalk)
+            self.decal_disk(decals, x, z, S * .1, chalk)
+        else:
+            self.decal_line(decals, [(x - S * 1.2, z + S * .3), (x - S * .5, z + S * .05), (x, z), (x + S * .5, z + S * .05), (x + S * 1.2, z + S * .3)], w, chalk)
+            self.decal_line(decals, [(x, z + S * .3), (x, z - S * .7)], w, chalk)
+            self.decal_line(decals, [(x - S * .25, z - S * .9), (x, z - S * .7), (x + S * .25, z - S * .9)], w * .8, chalk)
+        ch.features.append(('chalk', x, z))
+
+    def tree_spiral(self, ch, rng, batch, x, z):
+        # Drzewa posadzone w spiralę: od zieleni w środku do jesiennych barw na zewnątrz.
+        pts = self.spiral_points(x, z, 4, rng.uniform(32, 45), 2.2, rng.uniform(0, 6), 7.5)
+        green, red = (.30, .50, .22), (.88, .36, .16)
+        for k, (tx, tz) in enumerate(pts):
+            t = k / float(max(1, len(pts) - 1))
+            c = mix(mix(green, (.95, .75, .20), min(1.0, t * 2)), red, max(0.0, t * 2 - 1))
+            self.tree_broadleaf(batch, tx, self.mesh_h(tx, tz), tz, rng.uniform(6.5, 8.5), c)
+        ch.clear_zones.append((x, z, 52))
+
+    def fabric_fence(self, ch, rng, batch):
+        # Długa wstęga z tkaniny na słupkach, falująca po wzgórzach.
+        color = rng.choice([(.98, .58, .14), (.95, .72, .12), (.90, .26, .22)])
+        a = rng.uniform(0, math.pi)
+        dx, dz = math.cos(a), math.sin(a)
+        cx, cz = ch.x0 + CHUNK_SIZE / 2, ch.z0 + CHUNK_SIZE / 2
+        L, amp, wl = CHUNK_SIZE * 1.1, rng.uniform(15, 35), rng.uniform(90, 160)
+        prev = None
+        t = -L / 2
+        while t <= L / 2:
+            off = amp * math.sin(t / wl * math.tau)
+            px, pz = cx + dx * t - dz * off, cz + dz * t + dx * off
+            g = self.mesh_h(px, pz)
+            if g < 1.5:
+                prev = None
+                t += 8
+                continue
+            batch.shaded_box((px, g + 2.6, pz), (.18, 5.2, .18), (.35, .30, .25))
+            top, bot = (px, g + 5.0, pz), (px, g + 1.0, pz)
+            if prev:
+                ptop, pbot = prev
+                sag = ((ptop[0] + top[0]) / 2, (ptop[1] + top[1]) / 2 - .35, (ptop[2] + top[2]) / 2)
+                batch.shaded_tri(pbot, ptop, sag, color); batch.shaded_tri(pbot, sag, bot, color)
+                batch.shaded_tri(sag, top, bot, color)
+            prev = (top, bot)
+            t += 8
+        ch.features.append(('fence', cx, cz))
+
+    def sand_drawing(self, ch, rng, decals, x, z):
+        # Geometryczny rysunek na mokrym piasku plaży.
+        wet = mix(self.base_color(x, z), (.45, .40, .32), .4)
+        R = rng.uniform(12, 20)
+        for k in (1, .66, .33):
+            self.decal_ring(decals, x, z, R * k, 1.0, wet)
+        n = rng.choice([6, 8, 12])
+        for k in range(n):
+            a = math.tau * k / n
+            self.decal_ring(decals, x + R * .66 * math.cos(a), z + R * .66 * math.sin(a), R * .34, .8, wet)
+        ch.clear_zones.append((x, z, R + 3))
+
+    def lanterns(self, ch, rng, batch):
+        # Lampiony unoszące się na spokojnej wodzie przy brzegu.
+        water = [(ch.x0 + a * GRID, ch.z0 + b * GRID) for a in range(1, CHUNK_CELLS, 2)
+                 for b in range(1, CHUNK_CELLS, 2) if -6 < ch.H[a, b] < -1]
+        if len(water) < 4:
+            return
+        cx, cz = rng.choice(water)
+        for k in range(rng.randint(25, 45)):
+            lx, lz = cx + rng.gauss(0, 18), cz + rng.gauss(0, 18)
+            if self.terrain_h(lx, lz) > -.5:
+                continue
+            c = rng.choice([(1.0, .78, .40), (1.0, .62, .34), (1.0, .88, .60)])
+            batch.shaded_box((lx, .7, lz), (1.4, 1.2, 1.4), c)
+            batch.shaded_box((lx, 1.45, lz), (.9, .3, .9), mix(c, (1, 1, 1), .4))
+        ch.features.append(('lanterns', cx, cz))
+
+    def build_land_art(self, ch, rng, batch, decals, dom, flat, low):
+        S = CHUNK_SIZE
+        mtn = smoothstep(.10, .38, self.climate(ch.x0 + S / 2, ch.z0 + S / 2)[4])
+        if dom == 'meadow' and rng.random() < .22:
+            spot = self.flat_spot(ch, rng, 60, .97, 4, 90)
+            if spot:
+                self.crop_circle(ch, rng, decals, *spot)
+                ch.features.append(('crop', spot[0], spot[1]))
+        if dom in ('meadow', 'savanna', 'autumn') and rng.random() < .14:
+            spot = self.flat_spot(ch, rng, 50, .96, 4, 90)
+            if spot:
+                self.hay_bales(ch, rng, batch, *spot)
+                ch.features.append(('hay', spot[0], spot[1]))
+        if mtn > .3 and rng.random() < .45:
+            self.petroglyphs(ch, rng, decals)
+        if mtn > .3 and rng.random() < .35:
+            self.cairns(ch, rng, batch)
+        if dom == 'tundra' and rng.random() < .3:
+            spot = self.flat_spot(ch, rng, 55, .96, 3, 200)
+            if spot:
+                self.snow_art(ch, rng, decals, *spot)
+                ch.features.append(('snow', spot[0], spot[1]))
+        if dom in ('savanna', 'meadow', 'tundra', 'taiga') and rng.random() < .07:
+            spot = self.flat_spot(ch, rng, 25, .93, 6, 160)
+            if spot:
+                self.stone_circle(ch, rng, batch, *spot)
+                ch.features.append(('stones', spot[0], spot[1]))
+        if self.art_level < 4:
+            if rng.random() < .25:
+                spot = self.flat_spot(ch, rng, 25, .95, 1.2, 3.5)
+                if spot:
+                    self.stone_spiral(ch, rng, batch, *spot)
+                    ch.features.append(('spiral', spot[0], spot[1]))
+            return
+        if dom in ('meadow', 'autumn', 'sakura') and rng.random() < .08:
+            spot = self.flat_spot(ch, rng, 45, .97, 4, 90)
+            if spot:
+                self.hedge_maze(ch, rng, batch, decals, *spot)
+                ch.features.append(('maze', spot[0], spot[1]))
+        if dom in ('meadow', 'sakura') and rng.random() < .15:
+            spot = self.flat_spot(ch, rng, 65, .97, 4, 70)
+            if spot:
+                self.tulip_field(ch, rng, decals, *spot)
+                ch.features.append(('tulips', spot[0], spot[1]))
+        if dom in ('meadow', 'savanna', 'autumn') and rng.random() < .18:
+            self.chalk_figure(ch, rng, decals)
+        if dom in ('meadow', 'autumn', 'sakura') and rng.random() < .07:
+            spot = self.flat_spot(ch, rng, 55, .96, 4, 90)
+            if spot:
+                self.tree_spiral(ch, rng, batch, *spot)
+                ch.features.append(('treespiral', spot[0], spot[1]))
+        if dom in ('meadow', 'savanna', 'tundra') and rng.random() < .05:
+            self.fabric_fence(ch, rng, batch)
+        if rng.random() < .15:
+            spot = self.flat_spot(ch, rng, 25, .95, 1.2, 3.5)
+            if spot:
+                self.sand_drawing(ch, rng, decals, *spot)
+                ch.features.append(('sanddraw', spot[0], spot[1]))
+        if dom != 'tundra' and rng.random() < .10:
+            self.lanterns(ch, rng, batch)
+        if rng.random() < .25:
+            spot = self.flat_spot(ch, rng, 25, .95, 1.2, 3.5)
+            if spot:
+                self.stone_spiral(ch, rng, batch, *spot)
+                ch.features.append(('spiral', spot[0], spot[1]))
 
     # --- roślinność ---
 
@@ -1031,6 +1582,8 @@ class Landscape(object):
                 if g < 2.5:
                     continue
                 if any(x0 - 4 <= x <= x1 + 4 and z0 - 4 <= z <= z1 + 4 for x0, x1, z0, z1, top in ch.obstacles):
+                    continue
+                if any((x - zx) ** 2 + (z - zz) ** 2 < zr * zr for zx, zz, zr in ch.clear_zones):
                     continue
                 c, t, m, s, k = self.climate(x, z)
                 v = noise(x / 60.0 + 3.3, z / 60.0 + 7.7)
@@ -1380,7 +1933,7 @@ class Experience(object):
         self.text.setScale([.0235] * 3)
         self.text.color(.96, .93, .84)
         self.text.disable(viz.LIGHTING)
-        self.hint = viz.addText3D('ENTER/A: start   SPACJA/spust: lot / zawis\n'
+        self.hint = viz.addText3D('ENTER/A: start   SPACJA/spust: lot / zawis   [ ] lub B przed startem: suwak\n'
                                   'P/B: pauza   R: reset   H: napisy   V: winieta   ESC: wyjście')
         self.hint.setParent(self.panel)
         self.hint.alignment(viz.ALIGN_CENTER_CENTER)
@@ -1396,22 +1949,78 @@ class Experience(object):
         self.biome.setScale([.013] * 3)
         self.biome.color(.95, .82, .55)
         self.biome.disable(viz.LIGHTING)
+        # Suwak „ile ludzkiej ręki” – widoczny przed startem.
+        self.level = land.art_level
+        self.slider = viz.addGroup()
+        self.slider.setParent(self.panel)
+        self.slider.setPosition([0, -.062, -.004])
+        track = box([0, 0, 0], [.44, .006, .004], (.55, .55, .52))
+        track.setParent(self.slider)
+        n = len(ART_LEVELS)
+        self.slider_x = [-.22 + .44 * k / (n - 1) for k in range(n)]
+        for x in self.slider_x:
+            tick = box([x, 0, 0], [.006, .022, .004], (.70, .70, .66))
+            tick.setParent(self.slider)
+        self.knob = box([0, 0, -.002], [.022, .03, .006], (.95, .78, .40))
+        self.knob.setParent(self.slider)
+        self.slider_label = viz.addText3D('')
+        self.slider_label.setParent(self.slider)
+        self.slider_label.alignment(viz.ALIGN_CENTER_CENTER)
+        self.slider_label.setPosition([0, .026, -.002])
+        self.slider_label.setScale([.015] * 3)
+        self.slider_label.color(.95, .82, .55)
+        self.slider_label.disable(viz.LIGHTING)
+        self.starting = 0                  # >0: przebudowa krainy przed startem
+        self.fly_after = False
+        self.update_slider()
         self.current_biome, self.biome_candidate, self.biome_timer = None, None, 0.0
         self.biome_msg_until = -1.0
         self.last_message = None
         self.refresh()
 
+    def update_slider(self):
+        self.knob.setPosition([self.slider_x[self.level], 0, -.002])
+        self.slider_label.message('Ludzka ręka: %d – %s      [ ]  lub  0–%d' % (
+            self.level, ART_LEVELS[self.level], len(ART_LEVELS) - 1))
+        self.slider.visible(not self.running and not self.starting)
+
+    def set_level(self, level):
+        if self.running or self.starting:
+            return
+        self.level = max(0, min(len(ART_LEVELS) - 1, level))
+        self.update_slider()
+
+    def level_step(self, d):
+        self.set_level(self.level + d)
+
+    def level_cycle(self):
+        # Kontroler (B przed startem): kolejny poziom, po ostatnim – od zera.
+        self.set_level((self.level + 1) % len(ART_LEVELS))
+
     def primary(self):
-        # ENTER / A: start sesji.
-        if not self.running:
-            self.running, self.paused = True, False
-            self.elapsed = 0.0
+        # ENTER / A: start sesji (po ewentualnej przebudowie krainy).
+        if self.running or self.starting:
+            return
+        if self.level != self.land.art_level:
+            self.starting = 3              # pokaż komunikat, przebuduj za 2 klatki
+            self.update_slider()
+            self.refresh()
+            return
+        self.begin()
+
+    def begin(self):
+        self.running, self.paused = True, False
+        self.elapsed = 0.0
+        self.update_slider()
         self.refresh()
 
     def toggle_flight(self):
         # SPACJA / spust: zaczyna lot, kolejne naciśnięcie – zawis.
         if not self.running:
             self.primary()
+            if not self.running:           # trwa przebudowa – lot ruszy po niej
+                self.fly_after = True
+                return
         if self.can_fly():
             self.flying = not self.flying
             self.refresh()
@@ -1421,7 +2030,14 @@ class Experience(object):
         self.running, self.paused = False, False
         self.elapsed = 0.0
         self.glider.reset()
+        self.update_slider()
         self.refresh()
+
+    def b_button(self):
+        if self.running:
+            self.pause()
+        else:
+            self.level_cycle()
 
     def pause(self):
         if self.running and self.elapsed < SESSION_SECONDS:
@@ -1442,8 +2058,10 @@ class Experience(object):
         # elastyczne przenoszenie uwagi między planami krajobrazu.
         f = self.elapsed / max(1, SESSION_SECONDS)
         g = self.glider
-        if not self.running:
-            message = 'Lot uwagi\nNieskończona kraina pod Tobą.\nENTER lub A – start.'
+        if self.starting:
+            message = 'Buduję krainę…\nChwila cierpliwości.'
+        elif not self.running:
+            message = 'Lot uwagi\nIle ludzkiej ręki w krajobrazie?\nENTER lub A – start.'
         elif self.paused:
             message = 'Pauza. Szybowiec wisi w miejscu.\nMożesz przerwać w dowolnym momencie.\nP lub B – wróć do lotu.'
         elif f >= 1:
@@ -1499,6 +2117,13 @@ class Experience(object):
                 self.biome_msg_until = self.elapsed + 6
 
     def update(self, dt):
+        if self.starting:
+            self.starting -= 1
+            if self.starting == 0:
+                self.land.rebuild(self.level)
+                self.begin()
+                self.flying, self.fly_after = self.fly_after, False
+            return
         if self.glider.fade is not None or not self.can_fly():
             self.flying = False
         self.land.stream()
@@ -1516,13 +2141,17 @@ glider = Glider(display, land)
 experience = Experience(land, glider)
 buttons = ControllerButtons(display, [
     ('CONTROLLER_A_BUTTON', experience.primary),
-    ('CONTROLLER_B_BUTTON', experience.pause),
+    ('CONTROLLER_B_BUTTON', experience.b_button),
     ('CONTROLLER_TRIGGER_BUTTON', experience.toggle_flight),
 ])
 
 vizact.onkeydown(viz.KEY_RETURN, experience.primary)
 vizact.onkeydown(' ', experience.toggle_flight)
 vizact.onkeydown('p', experience.pause)
+vizact.onkeydown('[', experience.level_step, -1)
+vizact.onkeydown(']', experience.level_step, 1)
+for _k in range(len(ART_LEVELS)):
+    vizact.onkeydown(str(_k), experience.set_level, _k)
 vizact.onkeydown('r', experience.reset)
 vizact.onkeydown('h', experience.toggle_text)
 vizact.onkeydown('v', glider.toggle_vignette)

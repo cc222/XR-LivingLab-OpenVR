@@ -9,7 +9,7 @@
 - Adres oryginalnego projektu: https://github.com/cc222/XR-LivingLab-OpenVR/tree/feature/newExperimetS35865/experiences/students/cc222
 - Licencja kodu: GPL-3.0
 - Preferowany sposób cytowania: cc222 (2026). *Lot uwagi* [Doświadczenie VR, wersja robocza 0.3]. XR Living Lab, IP PAN. URL.
-- Informacja o wkładzie własnym i wykorzystanych wcześniejszych pracach: kod oparty na przykładzie [„Liście na strumieniu” – alfa 0.1](https://github.com/gpVRLABippas/XR-LivingLab-OpenVR/tree/main/examples/leaves_on_stream) (XR Living Lab IP PAN, GPL-3.0); z przykładu pochodzą wybór trybu wyświetlania, obsługa kontrolera i proste bryły. Wkład własny: nieskończony, strumieniowany teren z szumu Perlina, losowany przy każdym uruchomieniu, system klimatu i biomów, styl low-poly, roślinność, miasta z wieżowcami, wsie, mosty, wyspy w chmurach, szybowiec sterowany wzrokiem, łagodne omijanie przeszkód, winieta komfortu, szklany kokpit, komunikaty i koncepcja.
+- Informacja o wkładzie własnym i wykorzystanych wcześniejszych pracach: kod oparty na przykładzie [„Liście na strumieniu” – alfa 0.1](https://github.com/gpVRLABippas/XR-LivingLab-OpenVR/tree/main/examples/leaves_on_stream) (XR Living Lab IP PAN, GPL-3.0); z przykładu pochodzą wybór trybu wyświetlania, obsługa kontrolera i proste bryły. Wkład własny: land art wpisany w teren (wzory w zbożu, bele siana, ryty naskalne, piasek zen, wzory w śniegu, kamienne kręgi i spirale), nieskończony, strumieniowany teren z szumu Perlina, losowany przy każdym uruchomieniu, system klimatu i biomów, styl low-poly, roślinność, miasta z wieżowcami, wsie, mosty, wyspy w chmurach, szybowiec sterowany wzrokiem, łagodne omijanie przeszkód, winieta komfortu, szklany kokpit, komunikaty i koncepcja.
 
 Autorzy zachowują prawa autorskie do własnego wkładu. Zobacz [zasady współpracy i autorstwa](https://github.com/gpVRLABippas/XR-LivingLab-OpenVR/blob/main/pl/ZASADY_WSPOLPRACY.md).
 
@@ -36,8 +36,34 @@ Jak to działa:
 - **Teren:** wysokości liczone są z wielooktawowego szumu Perlina (fBm). Góry powstają z szumu „grzbietowego”, a wydmy z wydłużonego szumu. Rzeki to doliny wzdłuż linii zerowych osobnego pola szumu. Morze i wyspy wynikają z mapy „kontynentalności”.
 - **Biomy:** wynikają z wolnozmiennych map temperatury, wilgotności, górzystości i wariantu (sad lub las jesienny). Mapy są liczone rzadziej (co 64 m) i interpolowane.
 - **Roślinność i zabudowa:** każdy biom ma własne drzewa (świerki, ośnieżone świerki, drzewa liściaste, jesienne, kwitnące, akacje, kaktusy, palmy) i własny styl domów (kolorowe z czerwonymi dachami, drewniane ze śniegiem na dachu, gliniane z płaskimi dachami).
+- **Land art wpisany w krajobraz** (losowo, zależnie od biomu), w duchu sztuki ziemi:
+  - **wzory w zbożu** na polach: pierścienie z satelitami, spirala kół, triskelion, „kwiat życia” z położonych, jaśniejszych kłosów;
+  - **bele siana** ułożone w spiralę lub krąg na skoszonych łąkach;
+  - **ryty naskalne** na stromych ścianach gór: spirale, słońca, zygzaki, koncentryczne kręgi, postać z łukiem i zwierzę;
+  - **grabiony piasek** wokół ostańców na pustyni, jak w ogrodzie zen;
+  - **wzory wydeptane w śniegu** tundry: płatki śniegu i heksagony;
+  - **labirynty z żywopłotu** (za każdym razem inny układ), **pasy tulipanów** w wielu kolorach i **drzewa posadzone w spiralę** z barwami od zieleni do jesiennej czerwieni;
+  - **białe figury kredowe** wycięte w darni na zboczach: koń, olbrzym z kijami, oko, ptak;
+  - **długie wstęgi z tkaniny** na słupkach, falujące przez wzgórza;
+  - **rysunki na mokrym piasku** plaż i **lampiony** unoszące się na wodzie przy brzegu;
+  - **spirale z kamieni** na plażach, **kamienne kręgi** na wzgórzach i **kopczyki z balansujących kamieni** na grzbietach gór.
+
+  Wzory są cienką warstwą ułożoną dokładnie na trójkątach terenu, w kolorach wziętych z podłoża (jaśniejsze lub ciemniejsze), więc wyglądają jak część krajobrazu. W ich obrębie nie rosną drzewa.
 - **Nieskończoność:** wokół szybowca utrzymywany jest pierścień fragmentów 256 × 256 m o promieniu około 1,6 km. Nowe fragmenty powstają po kawałku w każdej klatce (budżet 4 ms), dalekie są usuwane.
 - **Inny świat przy każdym uruchomieniu:** ziarno szumu (`SEED`) jest losowane przy starcie i wypisywane w konsoli. Start zawsze wypada nad łąką. Aby powtórzyć ten sam świat (np. w badaniu z BIOPAC), wpisz to ziarno w `FIXED_SEED` w `main.py`.
+
+## Suwak „ile ludzkiej ręki”
+Przed startem na tablicy widać suwak (klawisze `[` `]` lub `0`–`4`, w VR przycisk B). Teren jest zawsze ten sam, zmienia się tylko to, co dodał człowiek:
+
+| Poziom | Co jest w krajobrazie |
+|---|---|
+| 0 | Sam teren: góry, rzeki, morze, roślinność, chmury, ostańce |
+| 1 | + wsie i mosty |
+| 2 | + land art: wzory w zbożu, bele siana, ryty naskalne, piasek zen, wzory w śniegu, kamienne kręgi i spirale, kopczyki, wyspy w chmurach |
+| 3 | + miasta z wieżowcami (domyślny) |
+| 4 | + sztuka ludzka: labirynty, tulipany, figury kredowe, spirala drzew, wstęgi, rysunki na piasku, lampiony |
+
+Po zmianie poziomu kraina przebudowuje się przy starcie (około 3–4 s). Poziom domyślny ustawia `DEFAULT_ART_LEVEL` w `main.py`.
 
 ## Procedura i czas trwania
 Roboczy 5-minutowy zegar z komunikatami na półprzezroczystej tablicy:
@@ -50,6 +76,7 @@ Roboczy 5-minutowy zegar z komunikatami na półprzezroczystej tablicy:
 | Desktop | Kontroler Quest | Działanie |
 |---|---|---|
 | ENTER | A | Rozpoczęcie |
+| `[` `]` lub `0`–`4` (przed startem) | B (przed startem) | Suwak „ile ludzkiej ręki” |
 | SPACJA | Prawy spust | Włączenie lotu w kierunku spojrzenia; kolejne naciśnięcie to łagodne zatrzymanie (zawis) |
 | P | B | Pauza i wznowienie |
 | R | — | Reset sesji i powrót na start (ten sam świat) |
@@ -70,6 +97,8 @@ Robocza: w trakcie oglądania oczekujemy stabilizacji lub spadku EDA oraz wzrost
 - Desktop: uruchomiono w Vizardzie 8.3.1 automatycznymi skryptami.
   - Objazd wszystkich dziewięciu biomów, miasta i mostu: bez błędów.
   - Doczytywanie terenu przy przelocie 40 m/s (4 razy szybciej niż szybowiec) przez 40 s: średnio 7 ms na klatkę, 99% klatek poniżej 10 ms, pojedyncze przycięcia do około 40 ms przy wlocie w nowy pas terenu.
+  - Objazd land artu: znaleziono i obejrzano wszystkie rodzaje (wzory w zbożu, bele, ryty, piasek zen, śnieg, kamienne kręgi i spirale, labirynt, tulipany, figury kredowe, spirala drzew, wstęga, rysunek na piasku, lampiony). Wydajność bez zmian.
+  - Suwak: poziom 0 nie zawiera żadnej zabudowy ani wzorów, poziom 4 zawiera wszystkie rodzaje; przebudowa krainy po zmianie poziomu działa.
   - Dwa kolejne uruchomienia dały różne światy (różne ziarna), za każdym razem ze startem nad łąką.
   - Ręczny test sterowania myszą i klawiaturą: do zrobienia.
 - VR: NIE TESTOWANO

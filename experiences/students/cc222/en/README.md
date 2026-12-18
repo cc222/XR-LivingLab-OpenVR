@@ -9,7 +9,7 @@
 - Original project URL: https://github.com/cc222/XR-LivingLab-OpenVR/tree/feature/newExperimetS35865/experiences/students/cc222
 - Code license: GPL-3.0
 - Preferred citation: cc222 (2026). *Flight of Attention* [VR experience, working version 0.3]. XR Living Lab, IP PAN. URL.
-- Own contribution and prior work: the code is based on the example ["Leaves on a Stream" – alpha 0.1](https://github.com/gpVRLABippas/XR-LivingLab-OpenVR/tree/main/examples/leaves_on_stream) (XR Living Lab IP PAN, GPL-3.0); the display-mode selection, controller handling and simple meshes come from it. Own contribution: infinite, streamed Perlin-noise terrain, randomised on every launch, a climate and biome system, the low-poly style, vegetation, cities with skyscrapers, villages, bridges, sky islands, a gaze-steered glider, gentle obstacle avoidance, a comfort vignette, a glass cockpit, prompts and concept.
+- Own contribution and prior work: the code is based on the example ["Leaves on a Stream" – alpha 0.1](https://github.com/gpVRLABippas/XR-LivingLab-OpenVR/tree/main/examples/leaves_on_stream) (XR Living Lab IP PAN, GPL-3.0); the display-mode selection, controller handling and simple meshes come from it. Own contribution: land art written into the terrain (crop patterns, hay bales, rock carvings, Zen sand, snow patterns, stone circles and spirals), infinite, streamed Perlin-noise terrain, randomised on every launch, a climate and biome system, the low-poly style, vegetation, cities with skyscrapers, villages, bridges, sky islands, a gaze-steered glider, gentle obstacle avoidance, a comfort vignette, a glass cockpit, prompts and concept.
 
 Authors retain copyright to their own contribution. See the [collaboration and authorship rules](https://github.com/gpVRLABippas/XR-LivingLab-OpenVR/blob/main/en/CONTRIBUTING.md).
 
@@ -36,8 +36,34 @@ How it works:
 - **Terrain:** heights come from multi-octave Perlin noise (fBm). Mountains come from ridged noise and dunes from stretched noise. Rivers are valleys along the zero lines of a separate noise field. Sea and islands follow from a "continentalness" map.
 - **Biomes:** they follow from slowly varying maps of temperature, moisture, mountainousness and a variant (orchard or autumn forest). The maps are computed sparsely (every 64 m) and interpolated.
 - **Vegetation and buildings:** each biome has its own trees (spruces, snowy spruces, broadleaf, autumn, blossoming, acacias, cacti, palms) and its own house style (colourful with red roofs, wooden with snowy roofs, adobe with flat roofs).
+- **Land art written into the landscape** (random, depending on the biome), in the spirit of earth art:
+  - **crop patterns** in fields: rings with satellites, a spiral of circles, a triskelion, a "flower of life" made of laid-down, lighter stalks;
+  - **hay bales** arranged in a spiral or circle on mown meadows;
+  - **rock carvings** on steep mountain faces: spirals, suns, zigzags, concentric circles, an archer and an animal;
+  - **raked sand** around desert mesas, as in a Zen garden;
+  - **patterns trodden into tundra snow**: snowflakes and hexagons;
+  - **hedge mazes** (a different layout every time), **tulip stripes** in many colours and **trees planted in a spiral** shading from green to autumn red;
+  - **white chalk figures** cut into the turf of hillsides: a horse, a giant with staves, an eye, a bird;
+  - **long fabric ribbons** on posts, rippling across the hills;
+  - **drawings in wet beach sand** and **lanterns** floating on the water near the shore;
+  - **stone spirals** on beaches, **stone circles** on hills and **balanced stone cairns** on mountain ridges.
+
+  The patterns are a thin layer laid exactly on the terrain triangles, coloured from the ground beneath (lighter or darker), so they read as part of the landscape. No trees grow inside them.
 - **Infinity:** a ring of 256 × 256 m terrain chunks with a radius of about 1.6 km is kept around the glider. New chunks are built a little at a time each frame (4 ms budget) and distant ones are removed.
 - **A new world on every launch:** the noise seed (`SEED`) is drawn at start-up and printed to the console. The start is always above a meadow. To repeat the same world (e.g. in a BIOPAC study), put that seed into `FIXED_SEED` in `main.py`.
+
+## "How much human touch" slider
+Before the start the panel shows a slider (keys `[` `]` or `0`–`4`, button B in VR). The terrain always stays the same; only what people added changes:
+
+| Level | What is in the landscape |
+|---|---|
+| 0 | Terrain only: mountains, rivers, sea, vegetation, clouds, mesas |
+| 1 | + villages and bridges |
+| 2 | + land art: crop patterns, hay bales, rock carvings, Zen sand, snow patterns, stone circles and spirals, cairns, sky islands |
+| 3 | + skyscraper cities (default) |
+| 4 | + human art: mazes, tulips, chalk figures, tree spiral, ribbons, sand drawings, lanterns |
+
+After a level change the land is rebuilt at start (about 3–4 s). The default level is `DEFAULT_ART_LEVEL` in `main.py`.
 
 ## Procedure and duration
 A draft 5-minute timer with prompts on a semi-transparent panel:
@@ -50,6 +76,7 @@ A draft 5-minute timer with prompts on a semi-transparent panel:
 | Desktop | Quest controller | Action |
 |---|---|---|
 | ENTER | A | Start |
+| `[` `]` or `0`–`4` (before start) | B (before start) | "How much human touch" slider |
 | SPACE | Right trigger | Start flying in the gaze direction; the next press stops gently (hover) |
 | P | B | Pause and resume |
 | R | — | Reset session and return to start (same world) |
@@ -70,6 +97,8 @@ Draft: during viewing we expect stable or decreasing EDA and increased HRV compa
 - Desktop: run in Vizard 8.3.1 with automated scripts.
   - Tour of all nine biomes, a city and a bridge: no errors.
   - Terrain streaming during a 40-second fly-through at 40 m/s (four times the glider speed): 7 ms per frame on average, 99% of frames under 10 ms, occasional hitches up to about 40 ms when entering a new strip of terrain.
+  - Land art tour: every kind was found and inspected (crop patterns, bales, carvings, Zen sand, snow, stone circles and spirals, maze, tulips, chalk figures, tree spiral, ribbon, sand drawing, lanterns). Performance unchanged.
+  - Slider: level 0 contains no buildings or patterns, level 4 contains every kind; rebuilding after a level change works.
   - Two consecutive launches produced different worlds (different seeds), each time starting above a meadow.
   - Manual mouse and keyboard test: to do.
 - VR: NOT TESTED
